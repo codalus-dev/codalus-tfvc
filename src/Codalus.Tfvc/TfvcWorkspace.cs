@@ -16,18 +16,49 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     /// <summary>The group of pending changes: the <c>scmResourceGroup</c> context key.</summary>
     public const string PendingGroup = "pending";
 
+    /// <summary>The group of pending changes left out of the next check-in.</summary>
+    public const string ExcludedGroup = "excluded";
+
     /// <summary>The group of a local workspace's detected changes.</summary>
     public const string DetectedGroup = "detected";
 
     private readonly ISourceControl _sourceControl;
     private TfStatus _status = TfStatus.Empty;
 
-    public TfvcWorkspace(TfClient tf, TfWorkspaceInfo info, string root, ISourceControl sourceControl)
+    public TfvcWorkspace(TfClient tf, TfWorkspaceInfo info, string root, ISourceControl sourceControl, string dataFolder)
     {
         Tf = tf;
         Info = info;
         Root = root;
         _sourceControl = sourceControl;
+        Excluded = ExcludedChanges.Load(dataFolder, info.Collection, info.Name);
+    }
+
+    /// <summary>The changes were read again, or moved between included and excluded.</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>The pending changes left out of the next check-in.</summary>
+    public ExcludedChanges Excluded { get; }
+
+    /// <summary>The pending changes the next check-in takes.</summary>
+    public IReadOnlyList<TfChange> IncludedChanges => [.. Status.Pending.Where(c => !Excluded.Contains(c.LocalPath))];
+
+    /// <summary>The pending changes left out of it.</summary>
+    public IReadOnlyList<TfChange> ExcludedPending => [.. Status.Pending.Where(c => Excluded.Contains(c.LocalPath))];
+
+    /// <summary>Moves changes between included and excluded.</summary>
+    public void SetExcluded(IEnumerable<string> paths, bool excluded)
+    {
+        if (excluded)
+        {
+            Excluded.Exclude(paths);
+        }
+        else
+        {
+            Excluded.Include(paths);
+        }
+
+        Publish();
     }
 
     public TfClient Tf { get; }
@@ -60,7 +91,9 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     /// <summary>Reads the changes again (<c>tf status</c>) and shows them.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        Volatile.Write(ref _status, await Tf.GetStatusAsync(Root, cancellationToken).ConfigureAwait(false));
+        var status = await Tf.GetStatusAsync(Root, cancellationToken).ConfigureAwait(false);
+        Excluded.KeepOnly(status.Pending.Select(c => c.LocalPath));
+        Volatile.Write(ref _status, status);
         Publish();
     }
 
@@ -68,7 +101,12 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     public void Publish()
     {
         var status = Status;
-        List<SourceControlGroup> groups = [new(PendingGroup, "Included Changes", Resources(status.Pending))];
+        List<SourceControlGroup> groups = [new(PendingGroup, "Included Changes", Resources(IncludedChanges))];
+        if (ExcludedPending is { Count: > 0 } excluded)
+        {
+            groups.Add(new SourceControlGroup(ExcludedGroup, "Excluded Changes", Resources(excluded)));
+        }
+
         if (status.Detected.Count > 0)
         {
             groups.Add(new SourceControlGroup(DetectedGroup, "Detected Changes", Resources(status.Detected)));
@@ -80,18 +118,32 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
             AcceptLabel = "Check In",
             Status = Info.Name,
         });
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task AcceptAsync(string message, CancellationToken cancellationToken)
+    public async Task AcceptAsync(string message, CancellationToken cancellationToken) => await CheckInAsync(message, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Checks in the included changes: all of them under <see cref="Root"/> when none is excluded, else the included files
+    /// by name. Returns tf's last line ("Changeset #12 checked in.").
+    /// </summary>
+    public async Task<string> CheckInAsync(string message, CancellationToken cancellationToken)
     {
-        if (Status.Pending.Count == 0)
+        var included = IncludedChanges;
+        if (included.Count == 0)
         {
-            throw new InvalidOperationException("There are no pending changes to check in.");
+            throw new InvalidOperationException(Status.Pending.Count == 0 ? "There are no pending changes to check in." : "Every pending change is excluded: include one to check in.");
+        }
+
+        IReadOnlyList<string>? paths = ExcludedPending.Count == 0 ? null : [.. included.Select(c => c.LocalPath)];
+        if (paths is not null && paths.Sum(p => p.Length + 3) > MaxCommandLine)
+        {
+            throw new InvalidOperationException($"{paths.Count} files are too many to name on one command line: include every change, or check in from a terminal.");
         }
 
         try
         {
-            await Tf.CheckInAsync(Root, message, cancellationToken).ConfigureAwait(false);
+            return await Tf.CheckInAsync(Root, message, paths, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -108,6 +160,9 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
         return await Tf.GetWorkspaceVersionAsync(path, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Windows' command line limit (32,767 characters), less room for tf's own path and options.</summary>
+    internal const int MaxCommandLine = 30_000;
 
     private static List<SourceControlResource> Resources(IReadOnlyList<TfChange> changes) =>
         [.. changes.OrderBy(c => c.LocalPath, StringComparer.OrdinalIgnoreCase).Select(c => new SourceControlResource(c.LocalPath, c.Letter, c.Tooltip))];

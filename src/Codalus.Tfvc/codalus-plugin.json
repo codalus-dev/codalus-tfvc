@@ -1,11 +1,11 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.1.0-preview.2",
+  "version": "0.1.0-preview.3",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
   "engines": {
-    "codalus": "^1.3.0"
+    "codalus": "^1.4.0"
   },
   "entry": {
     "runtime": "dotnet",
@@ -22,6 +22,11 @@
       {
         "id": "tfvc.connect",
         "title": "Connect to TFVC Workspace…"
+      },
+      {
+        "id": "tfvc.showPendingChanges",
+        "title": "Show Pending Changes",
+        "category": "TFVC"
       },
       {
         "id": "tfvc.refresh",
@@ -46,6 +51,21 @@
       {
         "id": "tfvc.include",
         "title": "Include in Pending Changes",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.exclude",
+        "title": "Exclude",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.includeExcluded",
+        "title": "Include",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.compare",
+        "title": "Compare with Workspace Version",
         "category": "TFVC"
       },
       {
@@ -76,6 +96,18 @@
         {
           "command": "tfvc.history",
           "when": "false"
+        },
+        {
+          "command": "tfvc.exclude",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.includeExcluded",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.compare",
+          "when": "false"
         }
       ],
       "sourceControl/resource": [
@@ -83,7 +115,19 @@
           "command": "tfvc.undo",
           "group": "1_changes",
           "order": 1,
+          "when": "scmProvider == tfvc && (scmResourceGroup == pending || scmResourceGroup == excluded)"
+        },
+        {
+          "command": "tfvc.exclude",
+          "group": "1_changes",
+          "order": 2,
           "when": "scmProvider == tfvc && scmResourceGroup == pending"
+        },
+        {
+          "command": "tfvc.includeExcluded",
+          "group": "1_changes",
+          "order": 2,
+          "when": "scmProvider == tfvc && scmResourceGroup == excluded"
         },
         {
           "command": "tfvc.include",
@@ -94,7 +138,7 @@
         {
           "command": "tfvc.history",
           "group": "2_history",
-          "when": "scmProvider == tfvc && scmResourceStatus != A && scmResourceGroup == pending"
+          "when": "scmProvider == tfvc && scmResourceStatus != A && (scmResourceGroup == pending || scmResourceGroup == excluded)"
         }
       ],
       "editor/context": [
@@ -134,8 +178,53 @@
           "group": "1-open",
           "order": 10
         }
+      ],
+      "view/row": [
+        {
+          "command": "tfvc.compare",
+          "group": "1_compare",
+          "when": "view == tfvc.pendingChanges && viewTable != detected && viewRowContext != new"
+        },
+        {
+          "command": "tfvc.exclude",
+          "group": "2_changes",
+          "order": 1,
+          "when": "view == tfvc.pendingChanges && viewTable == included"
+        },
+        {
+          "command": "tfvc.includeExcluded",
+          "group": "2_changes",
+          "order": 1,
+          "when": "view == tfvc.pendingChanges && viewTable == excluded"
+        },
+        {
+          "command": "tfvc.include",
+          "group": "2_changes",
+          "order": 2,
+          "when": "view == tfvc.pendingChanges && viewTable == detected"
+        },
+        {
+          "command": "tfvc.undo",
+          "group": "2_changes",
+          "order": 3,
+          "when": "view == tfvc.pendingChanges && viewTable != detected"
+        },
+        {
+          "command": "tfvc.history",
+          "group": "3_history",
+          "when": "view == tfvc.pendingChanges && viewTable != detected && viewRowContext != new"
+        }
       ]
     },
+    "toolWindows": [
+      {
+        "id": "tfvc.pendingChanges",
+        "title": "Pending Changes",
+        "location": "right",
+        "kind": "view",
+        "icon": "branch"
+      }
+    ],
     "settings": {
       "title": "TFVC",
       "properties": {

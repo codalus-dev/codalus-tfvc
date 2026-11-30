@@ -85,21 +85,32 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         }
     }
 
-    /// <summary>Checks in every pending change under <paramref name="root"/>; returns tf's last line ("Changeset #12 checked in.").</summary>
-    public async Task<string> CheckInAsync(string root, string comment, CancellationToken cancellationToken)
+    /// <summary>
+    /// Checks in every pending change under <paramref name="root"/>, or only <paramref name="paths"/>; returns tf's last line
+    /// ("Changeset #12 checked in.").
+    /// </summary>
+    public async Task<string> CheckInAsync(string root, string comment, IReadOnlyList<string>? paths, CancellationToken cancellationToken)
     {
         // The comment goes through a file (@file): it may span lines, and no quoting survives every system's command line.
         var commentFile = Path.Combine(Path.GetTempPath(), "codalus-tfvc-" + Guid.NewGuid().ToString("N") + ".txt");
         try
         {
-            List<string> args = ["checkin", "-recursive", "-noprompt"];
+            List<string> args = paths is null ? ["checkin", "-recursive", "-noprompt"] : ["checkin", "-noprompt"];
             if (!string.IsNullOrWhiteSpace(comment))
             {
                 await File.WriteAllTextAsync(commentFile, comment.Trim(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
                 args.Add("-comment:@" + commentFile);
             }
 
-            args.Add(root);
+            if (paths is null)
+            {
+                args.Add(root);
+            }
+            else
+            {
+                args.AddRange(paths);
+            }
+
             var result = await RunAsync(root, cancellationToken, [.. args]).ConfigureAwait(false);
             return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Check In", result);
         }

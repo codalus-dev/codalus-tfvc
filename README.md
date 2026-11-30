@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE's plugin API 1.3.0 (a file's menu in the Source Control Providers window), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+> **Preview.** It needs Codalus IDE's plugin API 1.4.0 (row menus in plugins' windows; 0.1.0-preview.1 and .2 need 1.3.0), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
 
 ## What it does
 
@@ -15,17 +15,21 @@ A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Tea
 
 When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done.
 
-Then the daily loop, for the workspace your solution or folder is in:
+Then the daily loop, for the workspace your solution or folder is in, in the **Pending Changes** window (View → Other Windows, or TFVC: Show Pending Changes; Connect opens it):
 
-- **Pending changes** in the **Source Control Providers** window (View → Other Windows): *Included Changes*, and a local workspace's *Detected Changes* (new and deleted files tf found on disk). Opening a file compares it with its workspace version.
-- **Check in**: write a comment in the window's box and press **Check In** (Ctrl+Enter). Every pending change under the working folder is checked in.
+- The workspace and its collection, a **comment** box and **Check In**, and the toolbar's **Connect…**, **Get Latest** and **Refresh**.
+- **Included Changes**, **Excluded Changes** and a local workspace's **Detected Changes** (new and deleted files tf found on disk). Select several files with Ctrl and Shift; double-click one to compare it with its workspace version.
+- A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; on a detected change, **Include in Pending Changes** (adds a new file, deletes a missing one).
+- **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
+
+The same changes are in the IDE's shared **Source Control Providers** window, with its own commit box and a file's menu there.
 - **Check out on edit**: start typing in a read-only file of a server workspace and it's checked out first (`tfvc.checkOutOnEdit`, on by default). Local workspaces need no check-out.
-- **Undo**, **Include** (add a detected new file, delete a detected missing one) and **View History** on a file's right-click menu in the window; **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
-- **Get Latest Version** and **Refresh** on the window's toolbar and in the command palette (TFVC: …).
+- **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
+- **Get Latest Version** and **Refresh** also in the command palette (TFVC: …).
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: shelvesets, branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), excluding pending changes from a check-in, work items and check-in policies.
+Not yet: shelvesets, branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items and check-in policies.
 
 ## Your tf
 
@@ -62,7 +66,7 @@ When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting
 ## Building and testing
 
 ```bash
-dotnet build Codalus.Tfvc.slnx
+dotnet build Codalus.Tfvc.slnx   # needs Codalus.Plugins.Abstractions 1.4.0: see CLAUDE.md until a release publishes it
 dotnet test
 dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 ```

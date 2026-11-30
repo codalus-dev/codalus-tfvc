@@ -22,4 +22,4 @@ dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 
 ## Plugin API
 
-The manifest asks for `^1.3.0` (the `sourceControl/resource` menu). The code compiles against `Codalus.Plugins.Abstractions` 1.2.0, the newest on nuget.org, whose types are all it uses; move to 1.3.0 once it's published. Versions stay previews (`0.1.0-preview.N`) until a Codalus IDE release has API 1.3.0.
+The manifest asks for `^1.4.0`: the Pending Changes window's row menus and multi-select (`view/row`, `ViewNode.RowIds`, `RowContexts`, `MultiSelect`) and `sourceControl.openChange`. The code compiles against `Codalus.Plugins.Abstractions` 1.4.0, which only a Codalus IDE release publishes to nuget.org: until then, pack it from codalus-ide into a local folder (`dotnet pack src/Codalus.Plugins.Abstractions -o <feed>`, and `Codalus.Plugins.Testing`) and restore with `dotnet restore --source <feed> --source https://api.nuget.org/v3/index.json`. CI can't restore it before that release, so the window's branch waits for it. Versions stay previews (`0.1.0-preview.N`) until a Codalus IDE release has API 1.4.0.

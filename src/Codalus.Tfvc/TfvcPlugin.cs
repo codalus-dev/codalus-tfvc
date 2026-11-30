@@ -19,6 +19,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private IPluginContext _context = null!;
     private IOutputChannel _output = null!;
     private WorkspaceConnector _connector = null!;
+    private PendingChangesWindow _window = null!;
     private IDisposable? _registration;
     private TfvcWorkspace? _workspace;
     private TfClient? _tf;
@@ -38,6 +39,9 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _locator = locator;
     }
 
+    /// <summary>The plugin's own data folder (the excluded changes); tests use their own.</summary>
+    internal string DataFolder { get; set; } = ExcludedChanges.DefaultDataFolder;
+
     /// <summary>How long edits settle before the changes are read again.</summary>
     internal TimeSpan RefreshDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 
@@ -49,6 +53,17 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _context = context;
         _output = context.Window.CreateOutputChannel("TFVC");
         _connector = new WorkspaceConnector(context);
+        _window = new PendingChangesWindow(context, () => Workspace, () => _problem);
+        try
+        {
+            context.Subscriptions.Add(context.Window.OnViewEvent(PendingChangesWindow.ViewId, _window.OnEventAsync));
+        }
+        catch (NotSupportedException)
+        {
+            // No declarative views here: the Source Control Providers window still shows the changes.
+        }
+
+        _window.Render();
 
         Register("tfvc.refresh", async (_, ct) =>
         {
@@ -62,6 +77,10 @@ public sealed class TfvcPlugin : ICodalusPlugin
         Register("tfvc.undo", UndoAsync);
         Register("tfvc.include", IncludeAsync);
         Register("tfvc.history", HistoryAsync);
+        Register("tfvc.compare", CompareAsync);
+        Register("tfvc.exclude", (invocation, ct) => SetExcludedAsync(invocation, excluded: true, ct));
+        Register("tfvc.includeExcluded", (invocation, ct) => SetExcludedAsync(invocation, excluded: false, ct));
+        Register("tfvc.showPendingChanges", async (_, ct) => await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, ct).ConfigureAwait(false));
         context.Subscriptions.Add(context.Commands.Register("tfvc.showOutput", () => _output.Show()));
 
         context.Settings.Changed += OnSettingsChanged;
@@ -171,7 +190,8 @@ public sealed class TfvcPlugin : ICodalusPlugin
             if (workspace is null || workspace.Tf != tf || !string.Equals(workspace.Root, root, StringComparison.Ordinal))
             {
                 Close(null);
-                workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl);
+                workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder);
+                workspace.Changed += (_, _) => _window.Render();
                 _registration = _context.SourceControl.RegisterProvider(TfvcWorkspace.ProviderId, $"TFVC: {info.Name}", root, workspace);
                 workspace.Publish();
                 Volatile.Write(ref _workspace, workspace);
@@ -250,6 +270,8 @@ public sealed class TfvcPlugin : ICodalusPlugin
         {
             _output.AppendLine(why);
         }
+
+        _window.Render();
     }
 
     /// <summary>
@@ -355,32 +377,40 @@ public sealed class TfvcPlugin : ICodalusPlugin
         }
 
         var tf = await GetTfAsync(null, cancellationToken).ConfigureAwait(false) ?? throw new TfvcMessage(_problem ?? "No tf command-line client was found.");
-        return await _connector.ConnectAsync(tf, Workspace?.Info.Collection, cancellationToken).ConfigureAwait(false);
+        var folder = await _connector.ConnectAsync(tf, Workspace?.Info.Collection, cancellationToken).ConfigureAwait(false);
+        if (folder is not null)
+        {
+            await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return folder;
     }
 
     private async Task<object?> CheckOutAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var (workspace, path) = await FileArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
-        await workspace.Tf.CheckOutAsync([path], cancellationToken).ConfigureAwait(false);
+        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        await workspace.Tf.CheckOutAsync(paths, cancellationToken).ConfigureAwait(false);
         await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        return path;
+        return Result(paths);
     }
 
     private async Task<object?> UndoAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var (workspace, path) = await FileArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
-        if (workspace.PendingChange(path) is null)
+        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        if (paths.Any(p => workspace.PendingChange(p) is null))
         {
             await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
-            if (workspace.PendingChange(path) is null)
+            paths = [.. paths.Where(p => workspace.PendingChange(p) is not null)];
+            if (paths.Count == 0)
             {
-                throw new TfvcMessage($"{Path.GetFileName(path)} has no pending changes.");
+                throw new TfvcMessage("They have no pending changes.");
             }
         }
 
+        var what = paths.Count == 1 ? Path.GetFileName(paths[0]) : $"{paths.Count} files";
         var choice = await _context.Window.ShowNotificationAsync(
             NotificationSeverity.Warning,
-            $"Undo the pending changes to {Path.GetFileName(path)}? Your edits to it are lost.",
+            $"Undo the pending changes to {what}? Your edits to {(paths.Count == 1 ? "it" : "them")} are lost.",
             ["Undo"],
             cancellationToken).ConfigureAwait(false);
         if (choice != "Undo")
@@ -388,32 +418,55 @@ public sealed class TfvcPlugin : ICodalusPlugin
             return false;
         }
 
-        await workspace.Tf.UndoAsync([path], cancellationToken).ConfigureAwait(false);
+        await workspace.Tf.UndoAsync(paths, cancellationToken).ConfigureAwait(false);
         await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
-    /// <summary>A detected change becomes pending: a new file is added, a missing one deleted.</summary>
+    /// <summary>Detected changes become pending: new files are added, missing ones deleted.</summary>
     private async Task<object?> IncludeAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var (workspace, path) = await FileArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
-        if (workspace.DetectedChange(path) is { } change && change.ChangeTypes.Contains("delete"))
+        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        var deleted = paths.Where(p => workspace.DetectedChange(p) is { } change && change.ChangeTypes.Contains("delete")).ToList();
+        var added = paths.Except(deleted).ToList();
+        if (deleted.Count > 0)
         {
-            await workspace.Tf.DeleteAsync([path], cancellationToken).ConfigureAwait(false);
+            await workspace.Tf.DeleteAsync(deleted, cancellationToken).ConfigureAwait(false);
         }
-        else
+
+        if (added.Count > 0)
         {
-            await workspace.Tf.AddAsync([path], cancellationToken).ConfigureAwait(false);
+            await workspace.Tf.AddAsync(added, cancellationToken).ConfigureAwait(false);
         }
 
         await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        return path;
+        return Result(paths);
+    }
+
+    /// <summary>Pending changes leave the next check-in (Exclude), or come back to it (Include).</summary>
+    private async Task<object?> SetExcludedAsync(CommandInvocation invocation, bool excluded, CancellationToken cancellationToken)
+    {
+        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        workspace.SetExcluded(paths, excluded);
+        return Result(paths);
+    }
+
+    /// <summary>Each file compared with its workspace version, in the IDE's diff (sourceControl.openChange, API 1.4.0).</summary>
+    private async Task<object?> CompareAsync(CommandInvocation invocation, CancellationToken cancellationToken)
+    {
+        var (_, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        foreach (var path in paths)
+        {
+            await _context.Commands.ExecuteAsync("sourceControl.openChange", cancellationToken, TfvcWorkspace.ProviderId, path).ConfigureAwait(false);
+        }
+
+        return Result(paths);
     }
 
     private async Task<object?> HistoryAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var (workspace, path) = await FileArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
-        var history = await workspace.Tf.GetHistoryAsync(path, cancellationToken).ConfigureAwait(false);
+        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        var history = await workspace.Tf.GetHistoryAsync(paths[0], cancellationToken).ConfigureAwait(false);
         _output.Show();
         return history;
     }
@@ -437,15 +490,27 @@ public sealed class TfvcPlugin : ICodalusPlugin
     }
 
     /// <summary>
-    /// The file a command is for: its first argument, a path (the Source Control Providers window's menu) or a <c>file:</c>
-    /// URI (the editor's menu).
+    /// The files a command is for: a path (the Source Control Providers window's menu) or a <c>file:</c> URI (the editor's
+    /// menu) first, or the Pending Changes window's row menu's arguments (its view id, a table, the rows' paths).
     /// </summary>
-    private async Task<(TfvcWorkspace Workspace, string Path)> FileArgumentAsync(CommandInvocation invocation, CancellationToken cancellationToken)
+    private async Task<(TfvcWorkspace Workspace, List<string> Paths)> FilesArgumentAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var path = ToPath(invocation.Arg<string>(0)) ?? throw new TfvcMessage("Run it from a file's menu.");
+        List<string> paths = invocation.Arg<string>(0) == PendingChangesWindow.ViewId
+            ? [.. (invocation.Arg<string[]>(2) ?? []).Select(ToPath).OfType<string>()]
+            : ToPath(invocation.Arg<string>(0)) is { } path ? [path] : [];
+        if (paths.Count == 0)
+        {
+            throw new TfvcMessage("Run it from a file's menu.");
+        }
+
         var workspace = await RequireWorkspaceAsync(cancellationToken).ConfigureAwait(false);
-        return workspace.Contains(path) ? (workspace, path) : throw new TfvcMessage($"{Path.GetFileName(path)} isn't in the workspace's folder {workspace.Root}.");
+        return paths.FirstOrDefault(p => !workspace.Contains(p)) is { } outside
+            ? throw new TfvcMessage($"{Path.GetFileName(outside)} isn't in the workspace's folder {workspace.Root}.")
+            : (workspace, paths);
     }
+
+    /// <summary>A command's result: the path, or the paths when there are several.</summary>
+    private static object Result(List<string> paths) => paths.Count == 1 ? paths[0] : paths;
 
     private static string? ToPath(string? argument)
     {

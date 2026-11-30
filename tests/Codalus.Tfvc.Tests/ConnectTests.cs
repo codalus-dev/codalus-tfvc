@@ -14,6 +14,7 @@ public sealed class ConnectTests : IAsyncDisposable
     private readonly FakeTerminals _terminals = new();
     private readonly TestPluginContext _context;
     private readonly List<string> _opened = [];
+    private int _shown;
     private TfvcPlugin? _plugin;
 
     public ConnectTests()
@@ -22,6 +23,11 @@ public sealed class ConnectTests : IAsyncDisposable
         _context.Commands.OnShellCommand("workbench.openFolder", args =>
         {
             _opened.Add(args[0].GetString()!);
+            return null;
+        });
+        _context.Commands.OnShellCommand("workbench.view.tfvc.pendingChanges", _ =>
+        {
+            _shown++;
             return null;
         });
         _tf.Answer = Answer;
@@ -60,6 +66,7 @@ public sealed class ConnectTests : IAsyncDisposable
         Assert.Equal(["get", Folder, "-recursive", "-noprompt"], _tf.Last("get").Arguments);
         Assert.Equal("Getting $/Contoso/Main", Assert.Single(_context.Window.Progress).Title);
         Assert.Equal([Folder], _opened);
+        Assert.Equal(1, _shown); // then the Pending Changes window
     }
 
     [Fact]
@@ -204,7 +211,10 @@ public sealed class ConnectTests : IAsyncDisposable
     private async Task<string?> ConnectAsync()
     {
         var fakeTf = Path.Combine(_work, "bin", OperatingSystem.IsWindows() ? "tf.cmd" : "tf");
-        _plugin = new TfvcPlugin(_tf, runner => new TfLocator(runner, OperatingSystem.IsWindows(), p => p == fakeTf, name => name == "PATH" ? Path.Combine(_work, "bin") : null));
+        _plugin = new TfvcPlugin(_tf, runner => new TfLocator(runner, OperatingSystem.IsWindows(), p => p == fakeTf, name => name == "PATH" ? Path.Combine(_work, "bin") : null))
+        {
+            DataFolder = Path.Combine(_work, "data"),
+        };
         await _plugin.ActivateAsync(_context, Ct);
         await _plugin.WhenIdleAsync();
         if (Inputs.Count > 0) // else the test answers the input boxes itself
