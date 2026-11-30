@@ -374,13 +374,14 @@ public sealed class TfvcPluginTests : IAsyncDisposable
     {
         _hasTf = withTf;
         _workspace.Solution = new WorkspaceSolution(Path.Combine(Solution, "App.slnx"), true, "Debug", "Any CPU", null, []);
-        var fakeTf = Path.Combine(_work, "bin", "tf");
+        // Team Explorer Everywhere's tf as this system names it, found on PATH as the plugin looks for it here.
+        var fakeTf = Path.Combine(_work, "bin", OperatingSystem.IsWindows() ? "tf.cmd" : "tf");
         if (tfPath is not null)
         {
             _context.Settings.Set("tfvc.location", tfPath);
         }
 
-        _plugin = new TfvcPlugin(_tf, runner => new TfLocator(runner, windows: false, p => _hasTf && (p == fakeTf || p == tfPath), name => name == "PATH" ? Path.Combine(_work, "bin") : null))
+        _plugin = new TfvcPlugin(_tf, runner => new TfLocator(runner, OperatingSystem.IsWindows(), p => _hasTf && (p == fakeTf || p == tfPath), name => name == "PATH" ? Path.Combine(_work, "bin") : null))
         {
             RefreshDelay = TimeSpan.Zero,
         };

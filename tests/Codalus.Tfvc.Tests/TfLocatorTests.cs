@@ -10,7 +10,7 @@ public sealed class TfLocatorTests
     [Fact]
     public async Task The_setting_wins_and_is_the_only_place_looked_at()
     {
-        var files = new HashSet<string> { "/opt/tee/tf", "/usr/bin/tf" };
+        var files = new HashSet<string> { "/opt/tee/tf", System.IO.Path.Combine("/usr/bin", "tf") };
         var locator = new TfLocator(new FakeTf(), windows: false, files.Contains, Path("/usr/bin"));
 
         Assert.Equal(new TfTool("/opt/tee/tf", TfFlavor.Clc), await locator.FindAsync("/opt/tee/tf", Ct));
