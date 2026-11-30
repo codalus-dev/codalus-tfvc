@@ -4,9 +4,12 @@ using Codalus.Plugins;
 namespace Codalus.Tfvc.Tf;
 
 /// <summary>tf failed: <see cref="Exception.Message"/> says why, in a line; <see cref="Details"/> is all it wrote.</summary>
-internal sealed class TfException(string message, string details) : Exception(message)
+internal sealed class TfException(string message, string details, bool signIn = false) : Exception(message)
 {
     public string Details { get; } = details;
+
+    /// <summary>tf isn't signed in to the server (TF30063, TF400813): signing in with tf fixes it.</summary>
+    public bool SignIn { get; } = signIn;
 }
 
 /// <summary>
@@ -26,6 +29,38 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         var result = await RunAsync(folder, cancellationToken, "workfold", folder).ConfigureAwait(false);
         return result.ExitCode == 0 ? TfOutput.ParseWorkfold(result.Output) : null;
     }
+
+    /// <summary>The user's workspaces on <paramref name="collection"/> on this computer, by name.</summary>
+    public async Task<IReadOnlyList<string>> GetWorkspacesAsync(string collection, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(null, cancellationToken, "workspaces", "-collection:" + collection, "-format:brief").ConfigureAwait(false);
+        // 1: none on this computer ("No workspace matching * found").
+        return result.ExitCode == 0 || (result.ExitCode == 1 && !NeedsSignIn(result))
+            ? TfOutput.ParseWorkspaces(result.Output)
+            : throw Failure("Connect", result);
+    }
+
+    /// <summary>A workspace's working folders.</summary>
+    public async Task<TfWorkspaceInfo?> GetWorkspaceAsync(string collection, string workspace, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(null, cancellationToken, "workfold", "-collection:" + collection, "-workspace:" + workspace).ConfigureAwait(false);
+        return result.ExitCode == 0 ? TfOutput.ParseWorkfold(result.Output) : throw Failure("Connect", result);
+    }
+
+    /// <summary>The folders in a server folder (<c>$/</c>: the team projects), by name.</summary>
+    public async Task<IReadOnlyList<string>> GetFoldersAsync(string collection, string serverPath, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(null, cancellationToken, "dir", serverPath, "-folders", "-collection:" + collection).ConfigureAwait(false);
+        return result.ExitCode == 0 ? TfOutput.ParseDir(result.Output) : throw Failure("Connect", result);
+    }
+
+    /// <summary>Creates a workspace on <paramref name="collection"/> for this computer: local or server.</summary>
+    public async Task CreateWorkspaceAsync(string collection, string workspace, bool local, CancellationToken cancellationToken) =>
+        Expect("Creating the workspace", await RunAsync(null, cancellationToken, "workspace", "-new", "-noprompt", "-collection:" + collection, "-location:" + (local ? "local" : "server"), workspace).ConfigureAwait(false));
+
+    /// <summary>Maps <paramref name="serverPath"/> to <paramref name="localPath"/> in the workspace.</summary>
+    public async Task MapAsync(string collection, string workspace, string serverPath, string localPath, CancellationToken cancellationToken) =>
+        Expect("Mapping the folder", await RunAsync(null, cancellationToken, "workfold", "-map", "-collection:" + collection, "-workspace:" + workspace, serverPath, localPath).ConfigureAwait(false));
 
     /// <summary>The pending and detected changes under <paramref name="root"/>.</summary>
     public async Task<TfStatus> GetStatusAsync(string root, CancellationToken cancellationToken)
@@ -185,14 +220,21 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     private static TfException Failure(string operation, ProcessResult result)
     {
         var all = result.Error + "\n" + result.Output;
+        var signIn = NeedsSignIn(result);
         var message =
             all.Contains("End User License Agreement", StringComparison.OrdinalIgnoreCase) || all.Contains("tf eula", StringComparison.OrdinalIgnoreCase)
                 ? "Team Explorer Everywhere's license isn't accepted yet: run \"tf eula -accept\" once in a terminal."
-            : all.Contains("TF30063", StringComparison.Ordinal) || all.Contains("TF400813", StringComparison.Ordinal) || all.Contains("not authorized", StringComparison.OrdinalIgnoreCase)
+            : signIn
                 ? "tf isn't signed in to the server. Sign in with tf once in a terminal (see the TFVC plugin's README), then try again."
             : TfOutput.FirstLine(result.Error, result.Output) is { Length: > 0 } line ? line
             : $"tf exited with code {result.ExitCode}.";
-        return new TfException($"{operation} failed: {message}", all.Trim());
+        return new TfException($"{operation} failed: {message}", all.Trim(), signIn);
+    }
+
+    private static bool NeedsSignIn(ProcessResult result)
+    {
+        var all = result.Error + "\n" + result.Output;
+        return all.Contains("TF30063", StringComparison.Ordinal) || all.Contains("TF400813", StringComparison.Ordinal) || all.Contains("not authorized", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string LastLine(string text) =>

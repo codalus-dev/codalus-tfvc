@@ -18,6 +18,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private readonly List<Task> _background = [];
     private IPluginContext _context = null!;
     private IOutputChannel _output = null!;
+    private WorkspaceConnector _connector = null!;
     private IDisposable? _registration;
     private TfvcWorkspace? _workspace;
     private TfClient? _tf;
@@ -47,6 +48,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     {
         _context = context;
         _output = context.Window.CreateOutputChannel("TFVC");
+        _connector = new WorkspaceConnector(context);
 
         Register("tfvc.refresh", async (_, ct) =>
         {
@@ -55,6 +57,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
             return (await RequireWorkspaceAsync(ct).ConfigureAwait(false)).Status.Pending.Count;
         });
         Register("tfvc.getLatest", GetLatestAsync);
+        Register("tfvc.connect", ConnectAsync);
         Register("tfvc.checkOut", CheckOutAsync);
         Register("tfvc.undo", UndoAsync);
         Register("tfvc.include", IncludeAsync);
@@ -193,7 +196,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     }
 
     /// <summary>The user's tf, looked for once (again when <c>tfvc.location</c> changes).</summary>
-    private async Task<TfClient?> GetTfAsync(string folder, CancellationToken cancellationToken)
+    private async Task<TfClient?> GetTfAsync(string? folder, CancellationToken cancellationToken)
     {
         if (_looked)
         {
@@ -217,7 +220,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _output.AppendLine(_problem);
 
         // A local workspace leaves a $tf (or .tf) folder above its files: then the user surely expects TFVC to work.
-        if (!string.IsNullOrWhiteSpace(configured) || HasLocalWorkspaceFolder(folder))
+        if (!string.IsNullOrWhiteSpace(configured) || (folder is not null && HasLocalWorkspaceFolder(folder)))
         {
             Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + _problem, cancellationToken: _lifetime.Token));
         }
@@ -341,6 +344,18 @@ public sealed class TfvcPlugin : ICodalusPlugin
         {
             await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Connect to TFVC Workspace…: the folder it opened, or null.</summary>
+    private async Task<object?> ConnectAsync(CommandInvocation invocation, CancellationToken cancellationToken)
+    {
+        if (_tf is null)
+        {
+            _looked = false; // tf may have been installed since
+        }
+
+        var tf = await GetTfAsync(null, cancellationToken).ConfigureAwait(false) ?? throw new TfvcMessage(_problem ?? "No tf command-line client was found.");
+        return await _connector.ConnectAsync(tf, Workspace?.Info.Collection, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<object?> CheckOutAsync(CommandInvocation invocation, CancellationToken cancellationToken)

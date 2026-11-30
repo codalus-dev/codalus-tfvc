@@ -6,7 +6,16 @@ A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Tea
 
 ## What it does
 
-The daily loop, for the workspace your solution is in:
+**Connect to TFVC Workspace…** (File menu, the Source Control Providers window's toolbar, the command palette) gets you started:
+
+1. The collection's URL (`https://dev.azure.com/<organization>/`, or a server's collection; `tfvc.collection` suggests one).
+2. One of your workspaces on it, or **New workspace…**, local or server.
+3. For a new mapping: a team project and a folder in it, browsed level by level (**Map this folder**), and a local folder for it.
+4. It creates the workspace, maps the folder, gets the files (cancellable) and opens the folder. A workspace that has a mapping already just opens its folder.
+
+When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done.
+
+Then the daily loop, for the workspace your solution or folder is in:
 
 - **Pending changes** in the **Source Control Providers** window (View → Other Windows): *Included Changes*, and a local workspace's *Detected Changes* (new and deleted files tf found on disk). Opening a file compares it with its workspace version.
 - **Check in**: write a comment in the window's box and press **Check In** (Ctrl+Enter). Every pending change under the working folder is checked in.
@@ -40,13 +49,14 @@ The plugin never asks for or stores credentials: tf does.
   tf workspaces -collection:https://dev.azure.com/<organization>/ -login:<you>,<token>
   ```
 
-When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting.
+When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting; Connect offers to run tf's sign-in in a terminal (`tf workspaces -collection:<url>`), where tf asks for what it needs.
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
 | `tfvc.location` | empty | The tf to use. Empty: `PATH`, then the classic IDE's installations (Windows). |
+| `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
 | `tfvc.checkOutOnEdit` | `true` | Check a read-only file out when you start editing it. |
 
 ## Building and testing

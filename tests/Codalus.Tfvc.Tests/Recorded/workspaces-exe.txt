@@ -1,0 +1,5 @@
+Collection: https://dev.azure.com/contoso/
+Workspace     Owner    Computer   Comment
+------------- -------- ---------- -------------------------------
+CONTOSO-PC    Jane Doe CONTOSO-PC
+Feature Work  Jane Doe CONTOSO-PC The release branch, for fixes

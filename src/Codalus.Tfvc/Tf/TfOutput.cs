@@ -167,6 +167,37 @@ internal static partial class TfOutput
         return new TfStatus(Changes(root?.Element("pending-changes")), Changes(root?.Element("candidate-pending-changes")));
     }
 
+    /// <summary>
+    /// <c>tf workspaces -format:brief</c>: a table under a line of dashes per column (<c>---- ----- --------</c>); the
+    /// first column is the workspace's name. Owners have spaces, so the column is cut at its dashes' width.
+    /// </summary>
+    public static IReadOnlyList<string> ParseWorkspaces(string text)
+    {
+        var lines = Lines(text);
+        var dashes = Array.FindIndex(lines, l => DashLine().IsMatch(l));
+        if (dashes < 0)
+        {
+            return [];
+        }
+
+        var width = lines[dashes].TrimStart().IndexOf(' ', StringComparison.Ordinal) is > 0 and var w ? w : lines[dashes].Trim().Length;
+        return
+        [
+            .. lines.Skip(dashes + 1)
+                .TakeWhile(l => l.Trim().Length > 0 && !l.StartsWith("Collection", StringComparison.OrdinalIgnoreCase))
+                .Select(l => (l.Length > width ? l[..width] : l).Trim())
+                .Where(n => n.Length > 0),
+        ];
+    }
+
+    /// <summary><c>tf dir $/path -folders</c>: a <c>$/path:</c> line, then <c>$name</c> per folder, then <c>N item(s)</c>.</summary>
+    public static IReadOnlyList<string> ParseDir(string text) =>
+    [
+        .. Lines(text).Select(l => l.Trim())
+            .Where(l => l.Length > 1 && l[0] == '$' && l[1] != '/' && !l.EndsWith(':'))
+            .Select(l => l[1..]),
+    ];
+
     /// <summary>The first line worth showing of a failed tf's error (or output).</summary>
     public static string FirstLine(string error, string output) =>
         Lines(error).Concat(Lines(output)).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
@@ -190,6 +221,9 @@ internal static partial class TfOutput
 
     [GeneratedRegex(@"^\[[^\]]*\]\s*")]
     private static partial Regex MachinePrefix();
+
+    [GeneratedRegex(@"^\s*-+(\s+-+)*\s*$")]
+    private static partial Regex DashLine();
 
     [GeneratedRegex(@";[CX]\d+$")]
     private static partial Regex VersionSuffix();
