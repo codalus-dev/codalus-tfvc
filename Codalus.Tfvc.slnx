@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Codalus.Tfvc/Codalus.Tfvc.csproj" />
+  <Project Path="tests/Codalus.Tfvc.Tests/Codalus.Tfvc.Tests.csproj" />
+</Solution>

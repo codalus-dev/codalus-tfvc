@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- CA1707: test names read as sentences; CA2007: xunit tests keep their context. -->
+    <NoWarn>$(NoWarn);CA1707;CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Codalus.Plugins.Testing" Version="1.2.0" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Codalus.Tfvc\Codalus.Tfvc.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Recorded\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

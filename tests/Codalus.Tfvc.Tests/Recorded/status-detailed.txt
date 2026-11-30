@@ -1,0 +1,48 @@
+$/Contoso/Main/src/App/Program.cs;C1204
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:12:40 AM
+  Lock       : none
+  Change     : edit
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\src\App\Program.cs
+  File type  : utf-8
+
+$/Contoso/Main/src/App/Startup.cs
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:13:02 AM
+  Lock       : none
+  Change     : add
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\src\App\Startup.cs
+  File type  : utf-8
+
+$/Contoso/Main/src/App/Settings.cs;C1180
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:14:10 AM
+  Lock       : none
+  Change     : edit, rename
+  Workspace  : CONTOSO-PC
+  Source item: $/Contoso/Main/src/App/Config.cs
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\src\App\Settings.cs
+  File type  : utf-8
+
+$/Contoso/Main/README.md;X12
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:15:55 AM
+  Lock       : none
+  Change     : delete
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\README.md
+
+-------------------------------------------------------------------------------
+Detected Changes:
+-------------------------------------------------------------------------------
+$/Contoso/Main/src/App/Notes.txt
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:16:30 AM
+  Lock       : none
+  Change     : add
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\src\App\Notes.txt
+
+4 change(s), 1 detected change(s)

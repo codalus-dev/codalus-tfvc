@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Codalus.Tfvc</RootNamespace>
+    <!-- Plugins load into a load context of their own in the plugin host. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- CA1001: the plugin and its tf client live as long as the plugin host's process; their semaphores hold no handle. -->
+    <NoWarn>$(NoWarn);CA1001</NoWarn>
+  </PropertyGroup>
+
+  <!-- dotnet pack makes the plugin's package for the Plugin Gallery: type CodalusPlugin, the build output under plugin/.
+       Its id and version are the manifest's (the tests check). -->
+  <PropertyGroup>
+    <PackageId>codalus.tfvc</PackageId>
+    <Version>0.1.0-preview.1</Version>
+    <Authors>Codalus IDE contributors</Authors>
+    <Description>TFVC (Team Foundation Version Control) for Codalus IDE: pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/codalus-dev/codalus-tfvc</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/codalus-dev/codalus-tfvc</RepositoryUrl>
+    <PackageTags>codalus;plugin;tfvc;source-control</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageType>CodalusPlugin</PackageType>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <!-- NU5100: the plugin's assemblies are under plugin/ on purpose (nothing references the package). -->
+    <NoWarn>$(NoWarn);NU5128;NU5100</NoWarn>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackPluginFolder</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The plugin host provides the API at run time, so it isn't copied next to the plugin. 1.2.0's types are all the
+         plugin uses; the manifest asks for ^1.3.0 for the sourceControl/resource menu. -->
+    <PackageReference Include="Codalus.Plugins.Abstractions" Version="1.2.0" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="codalus-plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Codalus.Tfvc.Tests" />
+  </ItemGroup>
+
+  <Target Name="PackPluginFolder">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(OutputPath)**\*" Exclude="$(OutputPath)**\*.pdb" PackagePath="plugin/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

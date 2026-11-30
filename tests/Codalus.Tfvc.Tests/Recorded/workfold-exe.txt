@@ -1,0 +1,6 @@
+===============================================================================
+Workspace : CONTOSO-PC (Jane Doe)
+Collection: https://dev.azure.com/contoso/
+ $/Contoso/Main: C:\src\Contoso\Main
+ (cloaked) $/Contoso/Main/Assets:
+ $/Contoso/Tools: C:\src\Contoso\Tools

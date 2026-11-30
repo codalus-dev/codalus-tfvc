@@ -1,0 +1,4 @@
+=====================================================================================================================================================
+Workspace:  contoso-mac
+Server   :  https://dev.azure.com/contoso/
+ $/Contoso/Main: /Users/jane/src/Contoso/Main

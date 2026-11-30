@@ -1,0 +1,25 @@
+# CLAUDE.md
+
+The TFVC plugin for Codalus IDE (id `codalus.tfvc`). The IDE, its plugin API and its rules are in [codalus-dev/codalus-ide](https://github.com/codalus-dev/codalus-ide) (`docs/plugins.md`); this repository follows the same ones where they apply.
+
+## Rules
+
+- **Never name the maintainer's own projects** (solutions, repositories, servers, collections, workspaces, companies) anywhere: code, tests, recorded output, docs, commits, PRs. Fixtures use `Contoso`, `$/Contoso/Main`, `contoso-pc`.
+- **Never credit Claude or any AI in git.** Author and committer are `Stavros Kasidis <stavroskasidis@gmail.com>`. No `Co-Authored-By` or "Generated with" lines in commits, tags, release notes or PRs.
+- tf is the user's: one process per operation, no input, `-noprompt` where tf has it, cancellable. Read machine-readable output (Team Explorer Everywhere's XML); tf.exe's detailed text runs in English (`VSLANG=1033`).
+- The plugin never asks for or stores credentials: tf signs in with its own.
+- Tests never reach a server or need a real tf: `FakeTf` answers with output from `tests/Codalus.Tfvc.Tests/Recorded/`. New output a real tf writes goes there, with a test.
+- A test that fails and then passes on a retry is a bug: find the cause.
+- The version is in `Codalus.Tfvc.csproj` and `codalus-plugin.json`; they must agree (a test checks). Releases are tags `v<version>`.
+
+## Build, test
+
+```bash
+dotnet build Codalus.Tfvc.slnx      # warnings are errors
+dotnet test
+dotnet pack src/Codalus.Tfvc -c Release -o artifacts
+```
+
+## Plugin API
+
+The manifest asks for `^1.3.0` (the `sourceControl/resource` menu). The code compiles against `Codalus.Plugins.Abstractions` 1.2.0, the newest on nuget.org, whose types are all it uses; move to 1.3.0 once it's published. Versions stay previews (`0.1.0-preview.N`) until a Codalus IDE release has API 1.3.0.

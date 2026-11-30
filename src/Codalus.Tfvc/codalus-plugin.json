@@ -1,0 +1,51 @@
+{
+  "id": "codalus.tfvc",
+  "version": "0.1.0-preview.1",
+  "displayName": "TFVC",
+  "publisher": "codalus",
+  "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
+  "engines": { "codalus": "^1.3.0" },
+  "entry": { "runtime": "dotnet", "assembly": "Codalus.Tfvc.dll" },
+  "activationEvents": [ "onSolutionOpened" ],
+  "permissions": [ "processes" ],
+  "contributes": {
+    "commands": [
+      { "id": "tfvc.refresh", "title": "Refresh Pending Changes", "category": "TFVC" },
+      { "id": "tfvc.getLatest", "title": "Get Latest Version", "category": "TFVC" },
+      { "id": "tfvc.checkOut", "title": "Check Out for Edit", "category": "TFVC" },
+      { "id": "tfvc.undo", "title": "Undo Pending Changes…", "category": "TFVC" },
+      { "id": "tfvc.include", "title": "Include in Pending Changes", "category": "TFVC" },
+      { "id": "tfvc.history", "title": "View History", "category": "TFVC" },
+      { "id": "tfvc.showOutput", "title": "Show Output", "category": "TFVC" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "tfvc.checkOut", "when": "false" },
+        { "command": "tfvc.undo", "when": "false" },
+        { "command": "tfvc.include", "when": "false" },
+        { "command": "tfvc.history", "when": "false" }
+      ],
+      "sourceControl/resource": [
+        { "command": "tfvc.undo", "group": "1_changes", "order": 1, "when": "scmProvider == tfvc && scmResourceGroup == pending" },
+        { "command": "tfvc.include", "group": "1_changes", "order": 2, "when": "scmProvider == tfvc && scmResourceGroup == detected" },
+        { "command": "tfvc.history", "group": "2_history", "when": "scmProvider == tfvc && scmResourceStatus != A && scmResourceGroup == pending" }
+      ],
+      "editor/context": [
+        { "command": "tfvc.checkOut", "group": "tfvc", "order": 1 },
+        { "command": "tfvc.undo", "group": "tfvc", "order": 2 },
+        { "command": "tfvc.history", "group": "tfvc", "order": 3 }
+      ],
+      "toolWindow/title": [
+        { "command": "tfvc.getLatest", "when": "focusedView == scm.providers" },
+        { "command": "tfvc.refresh", "when": "focusedView == scm.providers" }
+      ]
+    },
+    "settings": {
+      "title": "TFVC",
+      "properties": {
+        "tfvc.location": { "type": "string", "default": "", "description": "The tf command-line client to use: the classic IDE's tf.exe on Windows, or Team Explorer Everywhere's tf on any system. Empty: found on PATH, then (on Windows) in the classic IDE's installations." },
+        "tfvc.checkOutOnEdit": { "type": "boolean", "default": true, "description": "Check a file out when you start editing it, if it's read-only because the workspace is a server workspace. Local workspaces need no check-out." }
+      }
+    }
+  }
+}
