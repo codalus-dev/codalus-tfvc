@@ -3,11 +3,11 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <!-- CA1707: test names read as sentences; CA2007: xunit tests keep their context. -->
-    <NoWarn>$(NoWarn);CA1707;CA2007</NoWarn>
+    <!-- CA1707: test names read as sentences; CA2007: xunit tests keep their context; CA1861: arguments read as data. -->
+    <NoWarn>$(NoWarn);CA1707;CA2007;CA1861</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Codalus.Plugins.Testing" Version="1.4.0" />
+    <PackageReference Include="Codalus.Plugins.Testing" Version="1.5.0" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
     <Using Include="Xunit" />
   </ItemGroup>

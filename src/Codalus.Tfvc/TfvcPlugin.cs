@@ -80,7 +80,53 @@ public sealed class TfvcPlugin : ICodalusPlugin
         Register("tfvc.compare", CompareAsync);
         Register("tfvc.exclude", (invocation, ct) => SetExcludedAsync(invocation, excluded: true, ct));
         Register("tfvc.includeExcluded", (invocation, ct) => SetExcludedAsync(invocation, excluded: false, ct));
-        Register("tfvc.showPendingChanges", async (_, ct) => await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, ct).ConfigureAwait(false));
+        Register("tfvc.showPendingChanges", async (_, ct) => await ShowWindowAsync(PendingChangesWindow.Page.Pending, ct).ConfigureAwait(false));
+        Register("tfvc.shelve", async (_, ct) =>
+        {
+            await RequireWorkspaceAsync(ct).ConfigureAwait(false);
+            return await ShowWindowAsync(PendingChangesWindow.Page.Shelve, ct).ConfigureAwait(false);
+        });
+        Register("tfvc.findShelvesets", async (_, ct) =>
+        {
+            await RequireWorkspaceAsync(ct).ConfigureAwait(false);
+            await ShowWindowAsync(PendingChangesWindow.Page.Shelvesets, ct).ConfigureAwait(false);
+            await _window.OnEventAsync(new ViewEvent("find", "click"), ct).ConfigureAwait(false);
+            return null;
+        });
+
+        // The shelveset pages' row menus: the shelvesets' name;owner, the shelved files' server paths.
+        Register("tfvc.openShelveset", async (invocation, ct) =>
+        {
+            if (ShelvesetArgument(invocation) is { } shelveset)
+            {
+                await _window.OpenShelvesetAsync(shelveset.Spec, ct).ConfigureAwait(false);
+            }
+
+            return null;
+        });
+        Register("tfvc.unshelve", async (invocation, ct) =>
+        {
+            if (ShelvesetArgument(invocation) is { } shelveset)
+            {
+                await _window.UnshelveAsync(shelveset, ct).ConfigureAwait(false);
+            }
+
+            return null;
+        });
+        Register("tfvc.deleteShelveset", async (invocation, ct) =>
+        {
+            if (ShelvesetArgument(invocation) is { } shelveset)
+            {
+                await _window.DeleteShelvesetAsync(shelveset, ct).ConfigureAwait(false);
+            }
+
+            return null;
+        });
+        Register("tfvc.compareShelved", async (invocation, ct) =>
+        {
+            await _window.CompareShelvedAsync(_window.Expand(PendingChangesWindow.ShelvedTable, invocation.Arg<string[]>(2) ?? []), ct).ConfigureAwait(false);
+            return null;
+        });
         context.Subscriptions.Add(context.Commands.Register("tfvc.showOutput", () => _output.Show()));
 
         context.Settings.Changed += OnSettingsChanged;
@@ -496,7 +542,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private async Task<(TfvcWorkspace Workspace, List<string> Paths)> FilesArgumentAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
         List<string> paths = invocation.Arg<string>(0) == PendingChangesWindow.ViewId
-            ? [.. (invocation.Arg<string[]>(2) ?? []).Select(ToPath).OfType<string>()]
+            ? [.. _window.Expand(invocation.Arg<string>(1) ?? string.Empty, invocation.Arg<string[]>(2) ?? []).Select(ToPath).OfType<string>()]
             : ToPath(invocation.Arg<string>(0)) is { } path ? [path] : [];
         if (paths.Count == 0)
         {
@@ -507,6 +553,18 @@ public sealed class TfvcPlugin : ICodalusPlugin
         return paths.FirstOrDefault(p => !workspace.Contains(p)) is { } outside
             ? throw new TfvcMessage($"{Path.GetFileName(outside)} isn't in the workspace's folder {workspace.Root}.")
             : (workspace, paths);
+    }
+
+    /// <summary>The window's shelveset a row menu's command is for: its first row's <c>name;owner</c>.</summary>
+    private Tf.TfShelveset? ShelvesetArgument(CommandInvocation invocation) =>
+        (invocation.Arg<string[]>(2) ?? []).FirstOrDefault() is { } spec ? _window.ShelvesetOf(spec) : null;
+
+    /// <summary>Opens the Pending Changes window on a page.</summary>
+    private async Task<object?> ShowWindowAsync(PendingChangesWindow.Page page, CancellationToken cancellationToken)
+    {
+        _window.Show(page);
+        await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, cancellationToken).ConfigureAwait(false);
+        return null;
     }
 
     /// <summary>A command's result: the path, or the paths when there are several.</summary>

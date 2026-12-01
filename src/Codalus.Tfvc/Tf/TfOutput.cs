@@ -18,7 +18,8 @@ internal sealed record TfWorkspaceInfo(string Name, string? Collection, IReadOnl
 /// <param name="ServerPath">Its server path, without a version.</param>
 /// <param name="ChangeTypes">tf's change types, lower case: <c>edit</c>, <c>add</c>, <c>delete</c>, <c>rename</c>…</param>
 /// <param name="SourceServerPath">A renamed file's old server path.</param>
-internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyList<string> ChangeTypes, string? SourceServerPath = null)
+/// <param name="Version">The changeset the change is based on (none for a new file): a shelved file's compare reads it.</param>
+internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyList<string> ChangeTypes, string? SourceServerPath = null, int? Version = null)
 {
     /// <summary>Whether the repository has no version of it yet (an add, a branch, an undelete).</summary>
     public bool IsNew => ChangeTypes.Any(t => t is "add" or "branch" or "undelete");
@@ -35,6 +36,13 @@ internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyL
     /// <summary>The hover text: the change types, and where a renamed file came from.</summary>
     public string Tooltip =>
         string.Join(", ", ChangeTypes) + (SourceServerPath is null ? string.Empty : $" (from {SourceServerPath})");
+}
+
+/// <summary>A shelveset: its name and owner (<c>name;owner</c> names it to tf) and its comment.</summary>
+internal sealed record TfShelveset(string Name, string Owner, string? Comment)
+{
+    /// <summary>How tf names it: <c>name;owner</c>.</summary>
+    public string Spec => $"{Name};{Owner}";
 }
 
 /// <summary>A workspace's changes under a folder, from <c>tf status</c>.</summary>
@@ -88,6 +96,7 @@ internal static partial class TfOutput
         var detected = new List<TfChange>();
         var target = pending;
         string? server = null;
+        int? version = null;
         Dictionary<string, string>? fields = null;
 
         void Flush()
@@ -95,13 +104,19 @@ internal static partial class TfOutput
             if (fields is not null && fields.TryGetValue("Local item", out var local))
             {
                 var path = MachinePrefix().Replace(local, string.Empty).Trim();
-                if (path.Length > 0)
+                if (path.Length > 0 || server is not null)
                 {
-                    target.Add(new TfChange(path, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item")));
+                    target.Add(new TfChange(path, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version));
                 }
+            }
+            else if (fields is not null && server is not null)
+            {
+                // A shelveset's change has no local item: its server path says where it goes.
+                target.Add(new TfChange(string.Empty, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version));
             }
 
             server = null;
+            version = null;
             fields = null;
         }
 
@@ -115,6 +130,8 @@ internal static partial class TfOutput
             else if (line.StartsWith("$/", StringComparison.Ordinal))
             {
                 Flush();
+                version = VersionSuffix().Match(line.Trim()) is { Success: true } suffix && suffix.Value.StartsWith(";C", StringComparison.Ordinal)
+                    && int.TryParse(suffix.Value[2..], System.Globalization.CultureInfo.InvariantCulture, out var changeset) ? changeset : null;
                 server = VersionSuffix().Replace(line.Trim(), string.Empty);
                 fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
@@ -155,12 +172,13 @@ internal static partial class TfOutput
         static List<TfChange> Changes(XElement? parent) =>
         [
             .. (parent?.Elements("pending-change") ?? [])
-                .Where(c => !string.IsNullOrEmpty((string?)c.Attribute("local-item")))
+                .Where(c => !string.IsNullOrEmpty((string?)c.Attribute("local-item")) || !string.IsNullOrEmpty((string?)c.Attribute("server-item")))
                 .Select(c => new TfChange(
-                    (string)c.Attribute("local-item")!,
+                    (string?)c.Attribute("local-item") ?? string.Empty,
                     (string?)c.Attribute("server-item"),
                     ChangeTypes((string?)c.Attribute("change-type")),
-                    (string?)c.Attribute("source-item") is { Length: > 0 } source ? source : null)),
+                    (string?)c.Attribute("source-item") is { Length: > 0 } source ? source : null,
+                    int.TryParse((string?)c.Attribute("version"), System.Globalization.CultureInfo.InvariantCulture, out var version) && version > 0 ? version : null)),
         ];
 
         var root = document.Root;
@@ -189,6 +207,36 @@ internal static partial class TfOutput
                 .Where(n => n.Length > 0),
         ];
     }
+
+    /// <summary>
+    /// A table tf writes with <c>-format:brief</c>: the line of dashes under the header marks each column's width, as names
+    /// and owners have spaces; the last column takes the rest of the line. The rows end at a blank line.
+    /// </summary>
+    public static IReadOnlyList<string[]> ParseTable(string text)
+    {
+        var lines = Lines(text);
+        var dashes = Array.FindIndex(lines, l => DashLine().IsMatch(l));
+        if (dashes < 0)
+        {
+            return [];
+        }
+
+        var columns = DashRun().Matches(lines[dashes]).Select(m => m.Index).ToList();
+        return
+        [
+            .. lines.Skip(dashes + 1)
+                .TakeWhile(l => l.Trim().Length > 0)
+                .Select(l => columns.Select((start, i) =>
+                {
+                    var end = i + 1 < columns.Count ? columns[i + 1] : l.Length;
+                    return start >= l.Length ? string.Empty : l[start..Math.Min(end, l.Length)].Trim();
+                }).ToArray()),
+        ];
+    }
+
+    /// <summary><c>tf shelvesets -format:brief</c>: name, owner and comment per shelveset.</summary>
+    public static IReadOnlyList<TfShelveset> ParseShelvesets(string text) =>
+        [.. ParseTable(text).Where(r => r.Length >= 2 && r[0].Length > 0).Select(r => new TfShelveset(r[0], r[1], r.Length > 2 && r[2].Length > 0 ? r[2] : null))];
 
     /// <summary><c>tf dir $/path -folders</c>: a <c>$/path:</c> line, then <c>$name</c> per folder, then <c>N item(s)</c>.</summary>
     public static IReadOnlyList<string> ParseDir(string text) =>
@@ -224,6 +272,9 @@ internal static partial class TfOutput
 
     [GeneratedRegex(@"^\s*-+(\s+-+)*\s*$")]
     private static partial Regex DashLine();
+
+    [GeneratedRegex(@"-+")]
+    private static partial Regex DashRun();
 
     [GeneratedRegex(@";[CX]\d+$")]
     private static partial Regex VersionSuffix();

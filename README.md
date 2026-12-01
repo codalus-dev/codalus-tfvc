@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE's plugin API 1.4.0 (row menus in plugins' windows; 0.1.0-preview.1 and .2 need 1.3.0), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+> **Preview.** It needs Codalus IDE's plugin API 1.5.0 (trees, menu buttons and row menus in plugins' windows; 0.1.0-preview.1 and .2 need 1.3.0), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
 
 ## What it does
 
@@ -17,10 +17,14 @@ When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's o
 
 Then the daily loop, for the workspace your solution or folder is in, in the **Pending Changes** window (View → Other Windows, or TFVC: Show Pending Changes; Connect opens it):
 
-- The workspace and its collection, a **comment** box and **Check In**, and the toolbar's **Connect…**, **Get Latest** and **Refresh**.
-- **Included Changes**, **Excluded Changes** and a local workspace's **Detected Changes** (new and deleted files tf found on disk). Select several files with Ctrl and Shift; double-click one to compare it with its workspace version.
-- A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; on a detected change, **Include in Pending Changes** (adds a new file, deletes a missing one).
+Laid out as the classic IDE's:
+
+- **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…) at the top, then the **Comment** (Ctrl+Enter checks in).
+- **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
+- Select several files with Ctrl and Shift; double-click one to compare it with its workspace version. A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; a folder's acts on its files.
 - **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
+- **Shelve…**: a name, the comment and **Preserve pending changes locally** (off: the changes are undone once shelved), for the included changes.
+- **Find Shelvesets**: yours, or an owner's (`*` for everyone's). A shelveset's page shows its comment and files: double-click one to compare it with the version it was shelved from, then **Unshelve** or **Delete…**; the list's right-click menu has the same.
 
 The same changes are in the IDE's shared **Source Control Providers** window, with its own commit box and a file's menu there.
 - **Check out on edit**: start typing in a read-only file of a server workspace and it's checked out first (`tfvc.checkOutOnEdit`, on by default). Local workspaces need no check-out.
@@ -29,7 +33,7 @@ The same changes are in the IDE's shared **Source Control Providers** window, wi
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: shelvesets, branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items and check-in policies.
+Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items and check-in policies.
 
 ## Your tf
 
@@ -66,7 +70,7 @@ When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting
 ## Building and testing
 
 ```bash
-dotnet build Codalus.Tfvc.slnx   # needs Codalus.Plugins.Abstractions 1.4.0: see CLAUDE.md until a release publishes it
+dotnet build Codalus.Tfvc.slnx   # needs Codalus.Plugins.Abstractions 1.5.0: see CLAUDE.md until a release publishes it
 dotnet test
 dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 ```

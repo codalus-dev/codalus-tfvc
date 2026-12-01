@@ -77,7 +77,8 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
 
         try
         {
-            return tool.Flavor == TfFlavor.Exe ? TfOutput.ParseDetailed(result.Output) : TfOutput.ParseXml(result.Output);
+            var status = tool.Flavor == TfFlavor.Exe ? TfOutput.ParseDetailed(result.Output) : TfOutput.ParseXml(result.Output);
+            return new TfStatus([.. status.Pending.Where(c => c.LocalPath.Length > 0)], [.. status.Detected.Where(c => c.LocalPath.Length > 0)]);
         }
         catch (FormatException ex)
         {
@@ -145,6 +146,121 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     {
         var result = await RunAsync(Folder([path]), cancellationToken, "history", path, "-noprompt", "-format:brief", "-stopafter:25").ConfigureAwait(false);
         return result.ExitCode == 0 ? result.Output : throw Failure("History", result);
+    }
+
+    /// <summary>
+    /// Shelves the pending changes under <paramref name="root"/>, or only <paramref name="paths"/>, as
+    /// <paramref name="name"/> with the comment; <paramref name="preserve"/> false undoes them after (<c>-move</c>).
+    /// </summary>
+    public async Task<string> ShelveAsync(string root, string name, string comment, IReadOnlyList<string>? paths, bool preserve, CancellationToken cancellationToken)
+    {
+        var commentFile = Path.Combine(Path.GetTempPath(), "codalus-tfvc-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            List<string> args = ["shelve", "-noprompt"];
+            if (!preserve)
+            {
+                args.Add("-move");
+            }
+
+            if (!string.IsNullOrWhiteSpace(comment))
+            {
+                await File.WriteAllTextAsync(commentFile, comment.Trim(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+                args.Add("-comment:@" + commentFile);
+            }
+
+            if (paths is null)
+            {
+                args.AddRange(["-recursive", name, root]);
+            }
+            else
+            {
+                args.Add(name);
+                args.AddRange(paths);
+            }
+
+            var result = await RunAsync(root, cancellationToken, [.. args]).ConfigureAwait(false);
+            return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Shelve", result);
+        }
+        finally
+        {
+            File.Delete(commentFile);
+        }
+    }
+
+    /// <summary>The shelvesets of <paramref name="owner"/> (null: the user; <c>*</c>: everyone's) on the workspace's collection.</summary>
+    public async Task<IReadOnlyList<TfShelveset>> GetShelvesetsAsync(string root, string? owner, CancellationToken cancellationToken)
+    {
+        List<string> args = ["shelvesets", "-format:brief"];
+        if (!string.IsNullOrWhiteSpace(owner))
+        {
+            args.Add("-owner:" + owner.Trim());
+        }
+
+        var result = await RunAsync(root, cancellationToken, [.. args]).ConfigureAwait(false);
+        return result.ExitCode == 0 || (result.ExitCode == 1 && !NeedsSignIn(result))
+            ? TfOutput.ParseShelvesets(result.Output)
+            : throw Failure("Find Shelvesets", result);
+    }
+
+    /// <summary>A shelveset's changes, with their server paths and the changesets they're based on.</summary>
+    public async Task<IReadOnlyList<TfChange>> GetShelvedChangesAsync(string root, TfShelveset shelveset, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(root, cancellationToken, "status", "-shelveset:" + shelveset.Spec, "-recursive", tool.Flavor == TfFlavor.Exe ? "-format:detailed" : "-format:xml").ConfigureAwait(false);
+        if (result.ExitCode is not (0 or 1))
+        {
+            throw Failure("Shelveset", result);
+        }
+
+        try
+        {
+            return (tool.Flavor == TfFlavor.Exe ? TfOutput.ParseDetailed(result.Output) : TfOutput.ParseXml(result.Output)).Pending;
+        }
+        catch (FormatException ex)
+        {
+            throw new TfException(ex.Message, result.Output);
+        }
+    }
+
+    public async Task UnshelveAsync(string root, TfShelveset shelveset, CancellationToken cancellationToken) =>
+        Expect("Unshelve", await RunAsync(root, cancellationToken, "unshelve", "-noprompt", shelveset.Spec).ConfigureAwait(false));
+
+    public async Task DeleteShelvesetAsync(string root, TfShelveset shelveset, CancellationToken cancellationToken) =>
+        Expect("Delete Shelveset", await RunAsync(root, cancellationToken, "shelve", "-delete", "-noprompt", shelveset.Spec).ConfigureAwait(false));
+
+    /// <summary>A shelved file's text, by its server path.</summary>
+    public Task<string> GetShelvedTextAsync(string root, TfShelveset shelveset, string serverPath, CancellationToken cancellationToken) =>
+        ReadItemAsync(root, serverPath, "-shelveset:" + shelveset.Spec, "Compare", cancellationToken);
+
+    /// <summary>A file's text at a changeset, by its server path.</summary>
+    public Task<string> GetVersionTextAsync(string root, string serverPath, int changeset, CancellationToken cancellationToken) =>
+        ReadItemAsync(root, serverPath, "-version:C" + changeset.ToString(System.Globalization.CultureInfo.InvariantCulture), "Compare", cancellationToken);
+
+    /// <summary>An item's text as tf has it: tf.exe's <c>view</c> writes it to a file, Team Explorer Everywhere's <c>print</c> to its output.</summary>
+    private async Task<string> ReadItemAsync(string root, string item, string which, string operation, CancellationToken cancellationToken)
+    {
+        if (tool.Flavor == TfFlavor.Clc)
+        {
+            var printed = await RunAsync(root, cancellationToken, "print", which, item).ConfigureAwait(false);
+            return printed.ExitCode == 0 ? printed.Output : throw Failure(operation, printed);
+        }
+
+        var copy = Path.Combine(Path.GetTempPath(), "codalus-tfvc-" + Guid.NewGuid().ToString("N") + Path.GetExtension(item));
+        try
+        {
+            var result = await RunAsync(root, cancellationToken, "view", which, "-noprompt", "-output:" + copy, item).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+            {
+                throw Failure(operation, result);
+            }
+
+            using var reader = new StreamReader(copy, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
+            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            File.Delete(copy);
+        }
     }
 
     /// <summary>The workspace version of the file (what it was when last got or checked in).</summary>

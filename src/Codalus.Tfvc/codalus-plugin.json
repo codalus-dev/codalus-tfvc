@@ -1,11 +1,11 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.1.0-preview.3",
+  "version": "0.1.0-preview.4",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
   "engines": {
-    "codalus": "^1.4.0"
+    "codalus": "^1.5.0"
   },
   "entry": {
     "runtime": "dotnet",
@@ -26,6 +26,16 @@
       {
         "id": "tfvc.showPendingChanges",
         "title": "Show Pending Changes",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.shelve",
+        "title": "Shelve…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.findShelvesets",
+        "title": "Find Shelvesets",
         "category": "TFVC"
       },
       {
@@ -77,6 +87,26 @@
         "id": "tfvc.showOutput",
         "title": "Show Output",
         "category": "TFVC"
+      },
+      {
+        "id": "tfvc.openShelveset",
+        "title": "View Details",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.unshelve",
+        "title": "Unshelve",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.deleteShelveset",
+        "title": "Delete Shelveset…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.compareShelved",
+        "title": "Compare with Unmodified",
+        "category": "TFVC"
       }
     ],
     "menus": {
@@ -107,6 +137,22 @@
         },
         {
           "command": "tfvc.compare",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.openShelveset",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.unshelve",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.deleteShelveset",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.compareShelved",
           "when": "false"
         }
       ],
@@ -183,7 +229,7 @@
         {
           "command": "tfvc.compare",
           "group": "1_compare",
-          "when": "view == tfvc.pendingChanges && viewTable != detected && viewRowContext != new"
+          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
         },
         {
           "command": "tfvc.exclude",
@@ -207,12 +253,34 @@
           "command": "tfvc.undo",
           "group": "2_changes",
           "order": 3,
-          "when": "view == tfvc.pendingChanges && viewTable != detected"
+          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded)"
         },
         {
           "command": "tfvc.history",
           "group": "3_history",
-          "when": "view == tfvc.pendingChanges && viewTable != detected && viewRowContext != new"
+          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
+        },
+        {
+          "command": "tfvc.openShelveset",
+          "group": "1_open",
+          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+        },
+        {
+          "command": "tfvc.unshelve",
+          "group": "2_shelveset",
+          "order": 1,
+          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+        },
+        {
+          "command": "tfvc.deleteShelveset",
+          "group": "2_shelveset",
+          "order": 2,
+          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+        },
+        {
+          "command": "tfvc.compareShelved",
+          "group": "1_compare",
+          "when": "view == tfvc.pendingChanges && viewTable == shelved && viewRowContext != folder"
         }
       ]
     },

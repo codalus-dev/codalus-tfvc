@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.1.0-preview.3
+## 0.1.0-preview.4
 
-Needs Codalus IDE's plugin API 1.4.0.
+Needs Codalus IDE's plugin API 1.5.0. (0.1.0-preview.3 was a test build only.)
 
-- **The Pending Changes window**, TFVC's own as Git Changes is Git's: the workspace, a comment and Check In, Included, Excluded and Detected Changes, several files selected at once, and a file's right-click menu (Compare with Workspace Version, Exclude or Include, Undo, View History, Include in Pending Changes). Connect opens it; TFVC: Show Pending Changes too.
+- **The Pending Changes window**, TFVC's own as Git Changes is Git's, laid out as the classic IDE's: Check In, Shelve and Actions; the comment (Ctrl+Enter checks in); Included and Excluded Changes as folder trees with file icons (or a list), Exclude All, Include All and a Detected link to Promote Candidate Changes; several files selected at once, and a file's or folder's right-click menu (Compare with Workspace Version, Exclude or Include, Undo, View History). Connect opens it; TFVC: Show Pending Changes too.
+- **Shelve** the included changes (keeping them or not), and **Find Shelvesets**: a shelveset's files compared with the versions they were shelved from, Unshelve and Delete.
 - **Excluded changes**: left out of Check In (in either window), and remembered per workspace across restarts.
 - Undo, Check Out and Include work on several files at once.
 

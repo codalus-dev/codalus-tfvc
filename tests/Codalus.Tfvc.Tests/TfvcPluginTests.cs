@@ -22,6 +22,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Solution = Path.Combine(Root, "src");
         Directory.CreateDirectory(Solution);
         _context = new TestPluginContext("codalus.tfvc") { Workspace = _workspace };
+        _context.Commands.OnShellCommand("workbench.view." + PendingChangesWindow.ViewId, _ => null); // shows the window
         _tf.Answer = Answer;
     }
 
@@ -351,7 +352,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         var csproj = System.IO.File.ReadAllText(Path.Combine(project, "Codalus.Tfvc.csproj"));
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
-        Assert.Equal("^1.4.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+        Assert.Equal("^1.5.0", root.GetProperty("engines").GetProperty("codalus").GetString());
     }
 
     public async ValueTask DisposeAsync()
