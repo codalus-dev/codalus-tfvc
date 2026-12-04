@@ -54,9 +54,39 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         return result.ExitCode == 0 ? TfOutput.ParseDir(result.Output) : throw Failure("Connect", result);
     }
 
-    /// <summary>Creates a workspace on <paramref name="collection"/> for this computer: local or server.</summary>
-    public async Task CreateWorkspaceAsync(string collection, string workspace, bool local, CancellationToken cancellationToken) =>
-        Expect("Creating the workspace", await RunAsync(null, cancellationToken, "workspace", "-new", "-noprompt", "-collection:" + collection, "-location:" + (local ? "local" : "server"), workspace).ConfigureAwait(false));
+    /// <summary>
+    /// Creates a workspace on <paramref name="collection"/> for this computer, local or server, with no working folders.
+    /// tf.exe maps <c>$/</c> to the folder it runs in when it creates a workspace: it runs in an empty folder of its own,
+    /// and whatever tf mapped is unmapped, so a new workspace never claims the folder the IDE happened to run in (the
+    /// user's home folder, which then stopped the next workspace from being created).
+    /// </summary>
+    public async Task CreateWorkspaceAsync(string collection, string workspace, bool local, CancellationToken cancellationToken)
+    {
+        var empty = Directory.CreateTempSubdirectory("codalus-tfvc-new-").FullName;
+        try
+        {
+            Expect("Creating the workspace", await RunAsync(empty, cancellationToken, "workspace", "-new", "-noprompt", "-collection:" + collection, "-location:" + (local ? "local" : "server"), workspace).ConfigureAwait(false));
+            var created = await GetWorkspaceAsync(collection, workspace, cancellationToken).ConfigureAwait(false);
+            foreach (var mapping in created?.Mappings ?? [])
+            {
+                Expect("Creating the workspace", await RunAsync(null, cancellationToken, "workfold", "-unmap", "-collection:" + collection, "-workspace:" + workspace, mapping.LocalPath).ConfigureAwait(false));
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(empty, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A local workspace's $tf folder that tf still holds: the system's temporary folder cleans it up.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
 
     /// <summary>Maps <paramref name="serverPath"/> to <paramref name="localPath"/> in the workspace.</summary>
     public async Task MapAsync(string collection, string workspace, string serverPath, string localPath, CancellationToken cancellationToken) =>
