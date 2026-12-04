@@ -1,11 +1,11 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.1.0-preview.4",
+  "version": "0.1.0-preview.5",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
   "engines": {
-    "codalus": "^1.5.0"
+    "codalus": "^1.6.0"
   },
   "entry": {
     "runtime": "dotnet",
@@ -22,6 +22,11 @@
       {
         "id": "tfvc.connect",
         "title": "Connect to TFVC Workspace…"
+      },
+      {
+        "id": "tfvc.manageWorkspaces",
+        "title": "Manage Workspaces…",
+        "category": "TFVC"
       },
       {
         "id": "tfvc.showPendingChanges",
@@ -223,6 +228,11 @@
           "command": "tfvc.connect",
           "group": "1-open",
           "order": 10
+        },
+        {
+          "command": "tfvc.manageWorkspaces",
+          "group": "1-open",
+          "order": 11
         }
       ],
       "view/row": [
@@ -306,10 +316,40 @@
           "default": "",
           "description": "The collection Connect to TFVC Workspace… suggests when you aren't in a workspace: https://dev.azure.com/<organization>/, or a server's collection."
         },
-        "tfvc.checkOutOnEdit": {
+        "tfvc.editing": {
+          "type": "string",
+          "enum": [
+            "prompt",
+            "checkOut",
+            "nothing"
+          ],
+          "enumDescriptions": [
+            "Prompt for check out: the Check Out dialog lists the files, with the lock to take.",
+            "Check out automatically.",
+            "Do nothing: the file stays read-only, and your edits stay in the editor until you save."
+          ],
+          "default": "checkOut",
+          "description": "Editing a file of a server workspace that isn't checked out (it's read-only) checks it out, asks, or does nothing. Local workspaces need no check-out."
+        },
+        "tfvc.saving": {
+          "type": "string",
+          "enum": [
+            "prompt",
+            "checkOut",
+            "saveAs"
+          ],
+          "enumDescriptions": [
+            "Prompt for check out: the Check Out dialog lists the files, with the lock to take.",
+            "Check out automatically.",
+            "Save as: save your changes to another file."
+          ],
+          "default": "checkOut",
+          "description": "Saving a file of a server workspace that isn't checked out (it's read-only) checks it out, asks, or saves it as another file."
+        },
+        "tfvc.allowEditingCheckedIn": {
           "type": "boolean",
           "default": true,
-          "description": "Check a file out when you start editing it, if it's read-only because the workspace is a server workspace. Local workspaces need no check-out."
+          "description": "Allow checked-in items to be edited: when a file isn't checked out (editing does nothing, or the check-out was cancelled), your edits stay in the editor until you save. Off: the IDE is told the file can't be edited."
         }
       }
     }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-preview.5
+
+Needs Codalus IDE 1.3 or later (plugin API 1.6.0).
+
+- **Read-only files of a server workspace** follow the classic IDE's options. Editing one checks it out (`tfvc.editing`: check out automatically, prompt for check out, or do nothing), and so does saving it (`tfvc.saving`: check out automatically, prompt, or save as). Prompt shows the **Check Out** dialog, with the files to check out and the lock to take. A file that isn't checked out keeps your edits in the editor until you save (`tfvc.allowEditingCheckedIn`). Saving one no longer fails with "access denied". The setting `tfvc.checkOutOnEdit` is replaced by `tfvc.editing`.
+- **Manage Workspaces…** (File menu, Pending Changes' Actions, Connect's list, the command palette): your workspaces on a collection, on this computer or on every one; Add…, Edit… (name, comment, working folders active or cloaked, server folders browsed) and Remove.
+- Confirmations (Undo, Delete Shelveset, a folder that isn't empty, signing in) are modal dialogs, not notifications that can be missed.
+
 ## 0.1.0-preview.4
 
 - **Connect** no longer maps the whole collection (`$/`) to the folder Codalus IDE runs in, usually your home folder, when it creates a workspace with `tf.exe`. That mapping stopped the next new workspace with "The path … is already mapped in workspace …". A new workspace now has only the folder you chose. A workspace an earlier version created keeps the extra mapping: remove it with `tf workfold /unmap /workspace:<name> <folder>`.

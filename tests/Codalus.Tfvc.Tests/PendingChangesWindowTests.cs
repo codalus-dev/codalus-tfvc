@@ -119,11 +119,11 @@ public sealed partial class TfvcPluginTests
         var c = File("c.txt");
         Pending.AddRange([(a, "edit"), (b, "edit"), (c, "edit")]);
         await StartAsync();
-        _context.Window.NotificationResponder = n => n.Actions.Contains("Undo") ? "Undo" : null;
+        _context.Window.MessageResponder = m => m.Buttons.Contains("Undo Changes") ? "Undo Changes" : null;
 
         Assert.True(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", View, PendingChangesWindow.IncludedTable, new[] { PendingChangesWindow.FolderPrefix + Solution }));
 
-        Assert.Contains(_context.Window.Notifications, n => n.Message.StartsWith("Undo the pending changes to 2 files?", StringComparison.Ordinal));
+        Assert.Contains(_context.Window.Messages, m => m.Options.Message.StartsWith("Undo pending changes to 2 files?", StringComparison.Ordinal));
         Assert.Equal(["undo", "-noprompt", a, b], _tf.Last("undo").Arguments);
     }
 
@@ -263,7 +263,7 @@ public sealed partial class TfvcPluginTests
         Assert.Equal(["unshelve", "-noprompt", "Login page;Jane Doe"], _tf.Last("unshelve").Arguments);
         Assert.NotNull(_context.Window.FindElement(View, "checkIn"));
 
-        _context.Window.NotificationResponder = n => n.Actions.Contains("Delete") ? "Delete" : null;
+        _context.Window.MessageResponder = m => m.Buttons.Contains("Delete") ? "Delete" : null;
         Assert.Null(await _context.Commands.ExecuteAsync<object>("tfvc.deleteShelveset", View, PendingChangesWindow.ShelvesetsTable, new[] { "Hotfix 1.2;Jane Doe" }));
         Assert.Equal(["shelve", "-delete", "-noprompt", "Hotfix 1.2;Jane Doe"], _tf.Last("shelve").Arguments);
     }

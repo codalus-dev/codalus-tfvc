@@ -40,6 +40,69 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             : throw Failure("Connect", result);
     }
 
+    /// <summary>
+    /// The user's workspaces on <paramref name="collection"/>: on this computer, or on every computer
+    /// (<paramref name="everywhere"/>, the classic IDE's "Show remote workspaces").
+    /// </summary>
+    public async Task<IReadOnlyList<TfWorkspaceRow>> GetWorkspaceRowsAsync(string collection, bool everywhere, CancellationToken cancellationToken)
+    {
+        string[] arguments = everywhere
+            ? ["workspaces", "-collection:" + collection, "-computer:*", "-format:brief"]
+            : ["workspaces", "-collection:" + collection, "-format:brief"];
+        var result = await RunAsync(null, cancellationToken, arguments).ConfigureAwait(false);
+        return result.ExitCode == 0 || (result.ExitCode == 1 && !NeedsSignIn(result))
+            ? TfOutput.ParseWorkspaceRows(result.Output)
+            : throw Failure("Listing the workspaces", result);
+    }
+
+    /// <summary>A workspace's working folders, cloaked ones too.</summary>
+    public async Task<IReadOnlyList<TfWorkingFolder>> GetWorkingFoldersAsync(string collection, string workspace, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(null, cancellationToken, "workfold", "-collection:" + collection, "-workspace:" + workspace).ConfigureAwait(false);
+        return result.ExitCode == 0 ? TfOutput.ParseWorkingFolders(result.Output) : throw Failure("Reading the working folders", result);
+    }
+
+    /// <summary>Renames a workspace or changes its comment (null leaves each as it is).</summary>
+    public async Task EditWorkspaceAsync(string collection, string workspace, string? newName, string? comment, CancellationToken cancellationToken)
+    {
+        List<string> arguments = ["workspace", "-noprompt", "-collection:" + collection];
+        if (newName is not null)
+        {
+            arguments.Add("-newname:" + newName);
+        }
+
+        if (comment is not null)
+        {
+            arguments.Add("-comment:" + comment);
+        }
+
+        arguments.Add(workspace);
+        Expect("Editing the workspace", await RunAsync(null, cancellationToken, [.. arguments]).ConfigureAwait(false));
+    }
+
+    /// <summary>Deletes a workspace: its pending changes are lost; its files stay on disk.</summary>
+    public async Task DeleteWorkspaceAsync(string collection, string workspace, CancellationToken cancellationToken) =>
+        Expect("Removing the workspace", await RunAsync(null, cancellationToken, "workspace", "-delete", "-noprompt", "-collection:" + collection, workspace).ConfigureAwait(false));
+
+    /// <summary>Removes a working folder: an active one by its local folder, a cloaked one by its server folder.</summary>
+    public async Task RemoveWorkingFolderAsync(string collection, string workspace, TfWorkingFolder folder, CancellationToken cancellationToken) =>
+        Expect("Removing the working folder", folder.Cloaked
+            ? await RunAsync(null, cancellationToken, "workfold", "-decloak", "-collection:" + collection, "-workspace:" + workspace, folder.ServerPath).ConfigureAwait(false)
+            : await RunAsync(null, cancellationToken, "workfold", "-unmap", "-collection:" + collection, "-workspace:" + workspace, folder.LocalPath).ConfigureAwait(false));
+
+    /// <summary>Adds a working folder: maps it, or cloaks it.</summary>
+    public async Task AddWorkingFolderAsync(string collection, string workspace, TfWorkingFolder folder, CancellationToken cancellationToken)
+    {
+        if (folder.Cloaked)
+        {
+            Expect("Cloaking the folder", await RunAsync(null, cancellationToken, "workfold", "-cloak", "-collection:" + collection, "-workspace:" + workspace, folder.ServerPath).ConfigureAwait(false));
+        }
+        else
+        {
+            await MapAsync(collection, workspace, folder.ServerPath, folder.LocalPath, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>A workspace's working folders.</summary>
     public async Task<TfWorkspaceInfo?> GetWorkspaceAsync(string collection, string workspace, CancellationToken cancellationToken)
     {
@@ -60,12 +123,19 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     /// and whatever tf mapped is unmapped, so a new workspace never claims the folder the IDE happened to run in (the
     /// user's home folder, which then stopped the next workspace from being created).
     /// </summary>
-    public async Task CreateWorkspaceAsync(string collection, string workspace, bool local, CancellationToken cancellationToken)
+    public async Task CreateWorkspaceAsync(string collection, string workspace, bool local, CancellationToken cancellationToken, string? comment = null)
     {
         var empty = Directory.CreateTempSubdirectory("codalus-tfvc-new-").FullName;
         try
         {
-            Expect("Creating the workspace", await RunAsync(empty, cancellationToken, "workspace", "-new", "-noprompt", "-collection:" + collection, "-location:" + (local ? "local" : "server"), workspace).ConfigureAwait(false));
+            List<string> arguments = ["workspace", "-new", "-noprompt", "-collection:" + collection, "-location:" + (local ? "local" : "server")];
+            if (!string.IsNullOrEmpty(comment))
+            {
+                arguments.Add("-comment:" + comment);
+            }
+
+            arguments.Add(workspace);
+            Expect("Creating the workspace", await RunAsync(empty, cancellationToken, [.. arguments]).ConfigureAwait(false));
             var created = await GetWorkspaceAsync(collection, workspace, cancellationToken).ConfigureAwait(false);
             foreach (var mapping in created?.Mappings ?? [])
             {
@@ -159,8 +229,9 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Get Latest", result);
     }
 
-    public async Task CheckOutAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        Expect("Check Out", await RunAsync(Folder(paths), cancellationToken, ["checkout", .. paths]).ConfigureAwait(false));
+    /// <summary>Checks the files out; <paramref name="lockType"/> <c>none</c>, <c>checkin</c> or <c>checkout</c> sets a lock, null keeps any.</summary>
+    public async Task CheckOutAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken, string? lockType = null) =>
+        Expect("Check Out", await RunAsync(Folder(paths), cancellationToken, ["checkout", .. lockType is null ? Array.Empty<string>() : ["-lock:" + lockType], .. paths]).ConfigureAwait(false));
 
     public async Task UndoAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         Expect("Undo", await RunAsync(Folder(paths), cancellationToken, ["undo", "-noprompt", .. paths]).ConfigureAwait(false));

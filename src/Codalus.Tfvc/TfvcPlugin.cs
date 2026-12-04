@@ -5,8 +5,8 @@ namespace Codalus.Tfvc;
 
 /// <summary>
 /// TFVC through the user's tf. When a solution (or folder) opens, <c>tf workfold</c> says whether it's in a workspace; if
-/// it is, the working folder that holds it becomes a source control provider. Editing a read-only file (a server
-/// workspace's) checks it out first, unless <c>tfvc.checkOutOnEdit</c> is off.
+/// it is, the working folder that holds it becomes a source control provider. Editing or saving a read-only file (a
+/// server workspace's) checks it out first, or asks, as <c>tfvc.editing</c> and <c>tfvc.saving</c> say (<see cref="Tfvc.CheckOut"/>).
 /// </summary>
 public sealed class TfvcPlugin : ICodalusPlugin
 {
@@ -14,11 +14,12 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private readonly Func<IProcessRunner, TfLocator> _locator;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _detecting = new(1, 1);
-    private readonly HashSet<string> _checkingOut = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> _background = [];
     private IPluginContext _context = null!;
     private IOutputChannel _output = null!;
     private WorkspaceConnector _connector = null!;
+    private WorkspaceManager _manager = null!;
+    private CheckOut _checkOut = null!;
     private PendingChangesWindow _window = null!;
     private IDisposable? _registration;
     private TfvcWorkspace? _workspace;
@@ -52,7 +53,9 @@ public sealed class TfvcPlugin : ICodalusPlugin
     {
         _context = context;
         _output = context.Window.CreateOutputChannel("TFVC");
-        _connector = new WorkspaceConnector(context);
+        _manager = new WorkspaceManager(context);
+        _connector = new WorkspaceConnector(context, _manager);
+        _checkOut = new CheckOut(context, Report);
         _window = new PendingChangesWindow(context, () => Workspace, () => _problem);
         try
         {
@@ -73,6 +76,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         });
         Register("tfvc.getLatest", GetLatestAsync);
         Register("tfvc.connect", ConnectAsync);
+        Register("tfvc.manageWorkspaces", ManageWorkspacesAsync);
         Register("tfvc.checkOut", CheckOutAsync);
         Register("tfvc.undo", UndoAsync);
         Register("tfvc.include", IncludeAsync);
@@ -192,6 +196,30 @@ public sealed class TfvcPlugin : ICodalusPlugin
         }
     }
 
+    /// <summary>Manage Workspaces…: on the open workspace's collection, or one the user names; true when one changed.</summary>
+    private async Task<object?> ManageWorkspacesAsync(CommandInvocation invocation, CancellationToken cancellationToken)
+    {
+        if (_tf is null)
+        {
+            _looked = false; // tf may have been installed since
+        }
+
+        var tf = await GetTfAsync(null, cancellationToken).ConfigureAwait(false) ?? throw new TfvcMessage(_problem ?? "No tf command-line client was found.");
+        var collection = Workspace?.Info.Collection ?? await _connector.AskCollectionAsync(null, cancellationToken).ConfigureAwait(false);
+        if (collection is null)
+        {
+            return false;
+        }
+
+        var changed = await _manager.ManageAsync(tf, collection, cancellationToken).ConfigureAwait(false);
+        if (changed)
+        {
+            await DetectAsync(force: true, report: false, cancellationToken).ConfigureAwait(false); // the open folder's mapping may have changed
+        }
+
+        return changed;
+    }
+
     private void OnDocumentsChanged(object? sender, DocumentsChangedEventArgs e) => Track(OnEditedAsync(e.Uris, _lifetime.Token));
 
     /// <summary>
@@ -236,7 +264,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
             if (workspace is null || workspace.Tf != tf || !string.Equals(workspace.Root, root, StringComparison.Ordinal))
             {
                 Close(null);
-                workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder);
+                workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder) { CheckOut = _checkOut };
                 workspace.Changed += (_, _) => _window.Render();
                 _registration = _context.SourceControl.RegisterProvider(TfvcWorkspace.ProviderId, $"TFVC: {info.Name}", root, workspace);
                 workspace.Publish();
@@ -321,52 +349,17 @@ public sealed class TfvcPlugin : ICodalusPlugin
     }
 
     /// <summary>
-    /// Edited files: a read-only one (a server workspace's) is checked out first, and a file that isn't pending yet may be
-    /// now (a local workspace's), so the changes are read again once edits settle.
+    /// Edited files: one that isn't pending yet may be now (a local workspace's), so the changes are read again once edits
+    /// settle. A server workspace's read-only files are checked out before they're edited (<see cref="Tfvc.CheckOut"/>).
     /// </summary>
-    private async Task OnEditedAsync(IReadOnlyList<string> uris, CancellationToken cancellationToken)
+    private Task OnEditedAsync(IReadOnlyList<string> uris, CancellationToken cancellationToken)
     {
-        if (Workspace is not { } workspace)
+        if (Workspace is { } workspace && uris.Select(ToPath).OfType<string>().Any(p => workspace.Contains(p) && workspace.PendingChange(p) is null))
         {
-            return;
+            ScheduleRefresh();
         }
 
-        var paths = uris.Select(ToPath).OfType<string>().Where(workspace.Contains).Where(p => workspace.PendingChange(p) is null).Distinct().ToList();
-        if (paths.Count == 0)
-        {
-            return;
-        }
-
-        if (_context.Settings.GetValue("tfvc.checkOutOnEdit", true))
-        {
-            List<string> readOnly;
-            lock (_checkingOut)
-            {
-                readOnly = [.. paths.Where(p => File.Exists(p) && File.GetAttributes(p).HasFlag(FileAttributes.ReadOnly) && _checkingOut.Add(p))];
-            }
-
-            if (readOnly.Count > 0)
-            {
-                try
-                {
-                    await workspace.Tf.CheckOutAsync(readOnly, cancellationToken).ConfigureAwait(false);
-                    _output.AppendLine("Checked out for edit: " + string.Join(", ", readOnly.Select(Path.GetFileName)));
-                }
-                catch (TfException ex)
-                {
-                    Report(ex);
-                }
-                finally
-                {
-                    lock (_checkingOut)
-                    {
-                        _checkingOut.ExceptWith(readOnly);
-                    }
-                }
-            }
-        }
-
-        ScheduleRefresh();
+        return Task.CompletedTask;
     }
 
     private void ScheduleRefresh()
@@ -454,12 +447,16 @@ public sealed class TfvcPlugin : ICodalusPlugin
         }
 
         var what = paths.Count == 1 ? Path.GetFileName(paths[0]) : $"{paths.Count} files";
-        var choice = await _context.Window.ShowNotificationAsync(
-            NotificationSeverity.Warning,
-            $"Undo the pending changes to {what}? Your edits to {(paths.Count == 1 ? "it" : "them")} are lost.",
-            ["Undo"],
+        var choice = await _context.Window.ShowMessageAsync(
+            new MessageOptions($"Undo pending changes to {what}?", ["Undo Changes", "Cancel"])
+            {
+                Title = "Undo Pending Changes",
+                Detail = $"Your edits to {(paths.Count == 1 ? "it" : "them")} are lost.",
+                Severity = NotificationSeverity.Warning,
+                DefaultButton = "Cancel",
+            },
             cancellationToken).ConfigureAwait(false);
-        if (choice != "Undo")
+        if (choice != "Undo Changes")
         {
             return false;
         }

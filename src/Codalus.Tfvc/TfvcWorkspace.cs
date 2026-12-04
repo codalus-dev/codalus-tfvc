@@ -161,6 +161,44 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         return await Tf.GetWorkspaceVersionAsync(path, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>What the IDE asks about read-only files (plugin API 1.6.0); null leaves them to the IDE.</summary>
+    internal CheckOut? CheckOut { get; init; }
+
+    /// <summary>The user started editing read-only files: checked out as <c>tfvc.editing</c> says.</summary>
+    public async Task<ReadOnlyEditAnswer> PrepareEditAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        if (CheckOut is not { } checkOut)
+        {
+            return ReadOnlyEditAnswer.Default;
+        }
+
+        return await checkOut.PrepareEditAsync(this, paths, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Read-only files are being saved: checked out as <c>tfvc.saving</c> says, or saved as another file.</summary>
+    public async Task<ReadOnlySaveAnswer> PrepareSaveAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        if (CheckOut is not { } checkOut)
+        {
+            return ReadOnlySaveAnswer.Default;
+        }
+
+        return await checkOut.PrepareSaveAsync(this, paths, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the changes again after a check-out; a failure waits for the next refresh.</summary>
+    internal async Task RefreshQuietlyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException)
+        {
+            // The check-out is done; the window catches up at the next refresh.
+        }
+    }
+
     /// <summary>Windows' command line limit (32,767 characters), less room for tf's own path and options.</summary>
     internal const int MaxCommandLine = 30_000;
 
