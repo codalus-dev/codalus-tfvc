@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Connect** no longer maps the whole collection (`$/`) to the folder Codalus IDE runs in, usually your home folder, when it creates a workspace with `tf.exe`. That mapping stopped the next new workspace with "The path … is already mapped in workspace …". A new workspace now has only the folder you chose. A workspace an earlier version created keeps the extra mapping: remove it with `tf workfold /unmap /workspace:<name> <folder>`.
+
 ## 0.1.0-preview.2
 
 Needs Codalus IDE 1.2 or later (plugin API 1.5.0).

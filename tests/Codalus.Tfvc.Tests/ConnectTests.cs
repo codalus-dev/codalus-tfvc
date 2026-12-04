@@ -70,6 +70,42 @@ public sealed class ConnectTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_new_workspace_keeps_only_the_folder_the_user_mapped()
+    {
+        // tf.exe maps $/ to the folder it runs in when it creates a workspace: that folder was the IDE's (the user's home
+        // folder), so the next workspace failed with "The path … is already mapped in workspace …".
+        var name = $"{Environment.MachineName}-Main";
+        string? createdIn = null;
+        _tf.Answer = r =>
+        {
+            if (r.Arguments[0] == "workspace")
+            {
+                createdIn = r.WorkingDirectory;
+                Assert.NotNull(createdIn);
+                Assert.Empty(Directory.EnumerateFileSystemEntries(createdIn)); // a folder of its own, not the IDE's
+                WorkspaceFolders = $"Workspace : {name} (Jane Doe)\nCollection: {Collection}\n $/: {createdIn}\n";
+            }
+
+            return Answer(r);
+        };
+        Input("Collection URL", Collection);
+        Input("Local folder", Folder);
+        Pick(WorkspaceConnector.NewWorkspace, "Local", "Contoso", "Main", WorkspaceConnector.MapThisFolder);
+
+        await ConnectAsync();
+
+        Assert.Equal(
+            [
+                ["workspace", "-new", "-noprompt", "-collection:" + Collection, "-location:local", name],
+                ["workfold", "-collection:" + Collection, "-workspace:" + name],
+                ["workfold", "-unmap", "-collection:" + Collection, "-workspace:" + name, createdIn!],
+                ["workfold", "-map", "-collection:" + Collection, "-workspace:" + name, "$/Contoso/Main", Folder],
+            ],
+            _tf.Requests.Select(r => r.Arguments).Where(a => a[0] is "workspace" or "workfold"));
+        Assert.False(Directory.Exists(createdIn));
+    }
+
+    [Fact]
     public async Task A_new_server_workspace_gets_a_name_no_other_has()
     {
         var taken = $"{Environment.MachineName}-Main";
