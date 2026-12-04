@@ -81,9 +81,17 @@ To try it in Codalus IDE: `codalus --plugin-dir src/Codalus.Tfvc/bin/Debug/net10
 
 ## Releasing
 
-The version is in two places that must agree: `src/Codalus.Tfvc/Codalus.Tfvc.csproj` (`<Version>`) and `src/Codalus.Tfvc/codalus-plugin.json` (`version`); a test checks. Push a tag `v<version>` (`v0.1.0-preview.2`): the release workflow builds and tests on Windows, macOS and Linux, makes a GitHub release with the package (a prerelease for a version with a suffix), and pushes it to nuget.org, where the Plugin Gallery finds it.
+Every change reaches `main` through a pull request, and merging one releases it: there's no tag to push. The version is in two places that must agree: `src/Codalus.Tfvc/Codalus.Tfvc.csproj` (`<Version>`) and `src/Codalus.Tfvc/codalus-plugin.json` (`version`); a test checks. To release, raise both in the pull request. When it merges, the release workflow tests on Windows, macOS and Linux and releases the version:
 
-nuget.org's trusted publishing, once: on nuget.org, add a policy for **Repository Owner** `codalus-dev`, **Repository** `codalus-tfvc`, **Workflow File** `release.yml`, **Environment** `nuget`; on GitHub, create the environment `nuget` (deployments from `v*` tags only) and the secret `NUGET_USER` (the nuget.org user who made the policy). Without `NUGET_USER` the release skips nuget.org.
+- It creates the tag `v<version>` on the merged commit and a GitHub release with the package (a prerelease for a version with a suffix).
+- It pushes the package to nuget.org, where the Plugin Gallery finds it.
+
+A merge that keeps a released version only runs the tests. When a step fails, nothing stays published: the release and its tag are removed, and the next merge tries the same version again.
+
+nuget.org's trusted publishing, once:
+
+- On nuget.org, add a policy for **Repository Owner** `codalus-dev`, **Repository** `codalus-tfvc`, **Workflow File** `release.yml`, **Environment** `nuget`.
+- On GitHub, create the environment `nuget`, with deployments from the `main` branch only, and the secret `NUGET_USER` (the nuget.org user who made the policy). Without `NUGET_USER` the release skips nuget.org.
 
 ## License
 

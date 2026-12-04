@@ -10,7 +10,8 @@ The TFVC plugin for Codalus IDE (id `codalus.tfvc`). The IDE, its plugin API and
 - The plugin never asks for or stores credentials: tf signs in with its own.
 - Tests never reach a server or need a real tf: `FakeTf` answers with output from `tests/Codalus.Tfvc.Tests/Recorded/`. New output a real tf writes goes there, with a test.
 - A test that fails and then passes on a retry is a bug: find the cause.
-- The version is in `Codalus.Tfvc.csproj` and `codalus-plugin.json`; they must agree (a test checks). Releases are tags `v<version>`.
+- The version is in `Codalus.Tfvc.csproj` and `codalus-plugin.json`; they must agree (a test checks).
+- Every change reaches `main` through a pull request; never push to `main` or push a tag. Merging into `main` releases a version that has no release yet (`release.yml` tags `v<version>` itself): raise the version in the pull request to release.
 
 ## Build, test
 

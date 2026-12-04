@@ -1,48 +1,75 @@
 name: release
 
-# A tag v<version> releases that version: the same tests as CI on every system, then a GitHub release with the package
-# (a prerelease when the version has a suffix) and, when NUGET_USER is set, nuget.org.
+# Merging into main releases the version in the manifest, when it has no release yet: the same tests as CI on every
+# system, then the tag v<version> and a GitHub release with the package (a prerelease when the version has a suffix)
+# and, when NUGET_USER is set, nuget.org. A merge that keeps the version only runs the tests. Nothing is tagged by hand.
+# A release is atomic: when nuget.org refuses the package, the GitHub release and its tag are removed again.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One release at a time, and a newer merge never cancels a release halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version, and whether it's released
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version src/Codalus.Tfvc/codalus-plugin.json)
+          project=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Codalus.Tfvc/Codalus.Tfvc.csproj)
+          if [ "$version" != "$project" ]; then
+            echo "::error::The manifest says $version, Codalus.Tfvc.csproj $project."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=--prerelease" >> "$GITHUB_OUTPUT"; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "::notice::v$version is released already: this run only tests. Raise the version to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     uses: ./.github/workflows/ci.yml
 
   release:
-    needs: test
+    needs: [plan, test]
+    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
     environment: nuget
     permissions:
       contents: write
       id-token: write
+    env:
+      TAG: v${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: The tag is the version
-        id: version
-        shell: bash
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          manifest=$(jq -r .version src/Codalus.Tfvc/codalus-plugin.json)
-          if [ "$version" != "$manifest" ]; then
-            echo "::error::The tag says $version, the manifest $manifest."
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [[ "$version" == *-* ]]; then echo "prerelease=--prerelease" >> "$GITHUB_OUTPUT"; fi
       - name: Pack
         run: dotnet pack src/Codalus.Tfvc -c Release -o artifacts
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" artifacts/*.nupkg --title "TFVC ${{ steps.version.outputs.version }}" --generate-notes ${{ steps.version.outputs.prerelease }}
+      - name: GitHub release and its tag, on the merged commit
+        run: gh release create "$TAG" artifacts/*.nupkg --target "$GITHUB_SHA" --title "TFVC ${{ needs.plan.outputs.version }}" --generate-notes ${{ needs.plan.outputs.prerelease }}
       - id: account
         shell: bash
         env:
@@ -64,3 +91,7 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      # Nothing half-published: the next merge releases the same version again.
+      - name: Remove the release when a step failed
+        if: failure()
+        run: gh release delete "$TAG" --cleanup-tag --yes || true
