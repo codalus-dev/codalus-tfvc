@@ -11,7 +11,7 @@
        Its id and version are the manifest's (the tests check). -->
   <PropertyGroup>
     <PackageId>codalus.tfvc</PackageId>
-    <Version>0.1.0-preview.4</Version>
+    <Version>0.1.0-preview.2</Version>
     <Authors>Codalus IDE contributors</Authors>
     <Description>TFVC (Team Foundation Version Control) for Codalus IDE: pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

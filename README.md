@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE's plugin API 1.5.0 (trees, menu buttons and row menus in plugins' windows; 0.1.0-preview.1 and .2 need 1.3.0), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+> **Preview.** It needs Codalus IDE 1.2 or later (plugin API 1.5.0). Its versions are previews (`0.1.0-preview.N`) while it's tried against more of tf's output: turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
 
 ## What it does
 
@@ -70,7 +70,7 @@ When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting
 ## Building and testing
 
 ```bash
-dotnet build Codalus.Tfvc.slnx   # needs Codalus.Plugins.Abstractions 1.5.0: see CLAUDE.md until a release publishes it
+dotnet build Codalus.Tfvc.slnx
 dotnet test
 dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 ```

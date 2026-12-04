@@ -1,6 +1,6 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.1.0-preview.4",
+  "version": "0.1.0-preview.2",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
