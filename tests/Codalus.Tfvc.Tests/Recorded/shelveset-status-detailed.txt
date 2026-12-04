@@ -1,0 +1,16 @@
+$/Contoso/Main/src/Login.cs;C1204
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:12:40 AM
+  Lock       : none
+  Change     : edit
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\src\Login.cs
+
+$/Contoso/Main/src/LoginView.cs
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:13:02 AM
+  Lock       : none
+  Change     : add
+  Workspace  : CONTOSO-PC
+
+2 change(s)

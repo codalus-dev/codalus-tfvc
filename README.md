@@ -2,21 +2,38 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE's plugin API 1.3.0 (a file's menu in the Source Control Providers window), which no release has yet. Until one does, its versions are previews (`0.1.0-preview.N`): turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+> **Preview.** It needs Codalus IDE 1.2 or later (plugin API 1.5.0). Its versions are previews (`0.1.0-preview.N`) while it's tried against more of tf's output: turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
 
 ## What it does
 
-The daily loop, for the workspace your solution is in:
+**Connect to TFVC Workspace…** (File menu, the Source Control Providers window's toolbar, the command palette) gets you started:
 
-- **Pending changes** in the **Source Control Providers** window (View → Other Windows): *Included Changes*, and a local workspace's *Detected Changes* (new and deleted files tf found on disk). Opening a file compares it with its workspace version.
-- **Check in**: write a comment in the window's box and press **Check In** (Ctrl+Enter). Every pending change under the working folder is checked in.
+1. The collection's URL (`https://dev.azure.com/<organization>/`, or a server's collection; `tfvc.collection` suggests one).
+2. One of your workspaces on it, or **New workspace…**, local or server.
+3. For a new mapping: a team project and a folder in it, browsed level by level (**Map this folder**), and a local folder for it.
+4. It creates the workspace, maps the folder, gets the files (cancellable) and opens the folder. A workspace that has a mapping already just opens its folder.
+
+When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done.
+
+Then the daily loop, for the workspace your solution or folder is in, in the **Pending Changes** window (View → Other Windows, or TFVC: Show Pending Changes; Connect opens it):
+
+Laid out as the classic IDE's:
+
+- **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…) at the top, then the **Comment** (Ctrl+Enter checks in).
+- **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
+- Select several files with Ctrl and Shift; double-click one to compare it with its workspace version. A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; a folder's acts on its files.
+- **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
+- **Shelve…**: a name, the comment and **Preserve pending changes locally** (off: the changes are undone once shelved), for the included changes.
+- **Find Shelvesets**: yours, or an owner's (`*` for everyone's). A shelveset's page shows its comment and files: double-click one to compare it with the version it was shelved from, then **Unshelve** or **Delete…**; the list's right-click menu has the same.
+
+The same changes are in the IDE's shared **Source Control Providers** window, with its own commit box and a file's menu there.
 - **Check out on edit**: start typing in a read-only file of a server workspace and it's checked out first (`tfvc.checkOutOnEdit`, on by default). Local workspaces need no check-out.
-- **Undo**, **Include** (add a detected new file, delete a detected missing one) and **View History** on a file's right-click menu in the window; **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
-- **Get Latest Version** and **Refresh** on the window's toolbar and in the command palette (TFVC: …).
+- **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
+- **Get Latest Version** and **Refresh** also in the command palette (TFVC: …).
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: shelvesets, branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), excluding pending changes from a check-in, work items and check-in policies.
+Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items and check-in policies.
 
 ## Your tf
 
@@ -40,13 +57,14 @@ The plugin never asks for or stores credentials: tf does.
   tf workspaces -collection:https://dev.azure.com/<organization>/ -login:<you>,<token>
   ```
 
-When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting.
+When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting; Connect offers to run tf's sign-in in a terminal (`tf workspaces -collection:<url>`), where tf asks for what it needs.
 
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
 | `tfvc.location` | empty | The tf to use. Empty: `PATH`, then the classic IDE's installations (Windows). |
+| `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
 | `tfvc.checkOutOnEdit` | `true` | Check a read-only file out when you start editing it. |
 
 ## Building and testing

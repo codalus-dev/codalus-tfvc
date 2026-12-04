@@ -1,0 +1,4 @@
+Collection: https://dev.azure.com/contoso/
+Workspace   Owner Computer    Comment
+----------- ----- ----------- -------
+contoso-mac jane  contoso-mac

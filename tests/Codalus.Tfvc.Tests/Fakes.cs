@@ -66,3 +66,40 @@ internal sealed class FakeWorkspace : IWorkspace
 
     public Task<IReadOnlyDictionary<string, string>> GetProjectPropertiesAsync(string projectPath, IReadOnlyList<string> names, CancellationToken cancellationToken) => throw new NotSupportedException();
 }
+
+/// <summary>Terminals that record what they ran and exit with the code the test gives.</summary>
+internal sealed class FakeTerminals : ITerminals
+{
+    public List<TerminalOptions> Opened { get; } = [];
+
+    public int? ExitCode { get; set; } = 0;
+
+    /// <summary>Runs when a terminal opens (the user signing in).</summary>
+    public Action? OnOpen { get; set; }
+
+    public Task<ITerminal> CreateAsync(TerminalOptions options, CancellationToken cancellationToken)
+    {
+        Opened.Add(options);
+        OnOpen?.Invoke();
+        return Task.FromResult<ITerminal>(new Terminal(ExitCode));
+    }
+
+    private sealed class Terminal(int? exitCode) : ITerminal
+    {
+        public string Id => "t1";
+
+        public int ProcessId => 1;
+
+        public Task<int?> Exited => Task.FromResult(exitCode);
+
+#pragma warning disable CS0067 // never raised: the tests read no output
+        public event EventHandler<TerminalOutputEventArgs>? Output;
+#pragma warning restore CS0067
+
+        public Task SendTextAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task KillAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

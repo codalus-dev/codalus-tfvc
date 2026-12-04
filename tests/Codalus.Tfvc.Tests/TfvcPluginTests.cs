@@ -7,7 +7,7 @@ using Codalus.Tfvc.Tf;
 namespace Codalus.Tfvc.Tests;
 
 /// <summary>The plugin in memory (Codalus.Plugins.Testing) with a stand-in tf: no server, no real tf.</summary>
-public sealed class TfvcPluginTests : IAsyncDisposable
+public sealed partial class TfvcPluginTests : IAsyncDisposable
 {
     private readonly string _work = Directory.CreateTempSubdirectory("codalus-tfvc-").FullName;
     private readonly FakeTf _tf = new();
@@ -22,6 +22,7 @@ public sealed class TfvcPluginTests : IAsyncDisposable
         Solution = Path.Combine(Root, "src");
         Directory.CreateDirectory(Solution);
         _context = new TestPluginContext("codalus.tfvc") { Workspace = _workspace };
+        _context.Commands.OnShellCommand("workbench.view." + PendingChangesWindow.ViewId, _ => null); // shows the window
         _tf.Answer = Answer;
     }
 
@@ -351,7 +352,7 @@ public sealed class TfvcPluginTests : IAsyncDisposable
         var csproj = System.IO.File.ReadAllText(Path.Combine(project, "Codalus.Tfvc.csproj"));
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
-        Assert.Equal("^1.3.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+        Assert.Equal("^1.5.0", root.GetProperty("engines").GetProperty("codalus").GetString());
     }
 
     public async ValueTask DisposeAsync()
@@ -384,6 +385,7 @@ public sealed class TfvcPluginTests : IAsyncDisposable
         _plugin = new TfvcPlugin(_tf, runner => new TfLocator(runner, OperatingSystem.IsWindows(), p => _hasTf && (p == fakeTf || p == tfPath), name => name == "PATH" ? Path.Combine(_work, "bin") : null))
         {
             RefreshDelay = TimeSpan.Zero,
+            DataFolder = Path.Combine(_work, "data"),
         };
         await _plugin.ActivateAsync(_context, Ct);
         await _plugin.WhenIdleAsync();
