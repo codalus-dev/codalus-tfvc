@@ -8,12 +8,14 @@ namespace Codalus.Tfvc;
 /// server folder browsed level by level and a local folder for it; then <c>tf get</c> and the folder opens. When tf
 /// isn't signed in, tf's own sign-in runs in a terminal and Connect goes on: the plugin never sees credentials.
 /// </summary>
-internal sealed class WorkspaceConnector(IPluginContext context)
+internal sealed class WorkspaceConnector(IPluginContext context, WorkspaceManager? manager = null)
 {
     internal const string NewWorkspace = "New workspace…";
+    internal const string ManageWorkspaces = "Manage workspaces…";
     internal const string MapThisFolder = "Map this folder";
     internal const string MapAnother = "Map another server folder…";
     internal const string UseIt = "Use It";
+    internal const string ChooseAnother = "Choose Another";
     internal const string SignInInTerminal = "Sign In in a Terminal";
 
     private string? _lastCollection;
@@ -48,10 +50,28 @@ internal sealed class WorkspaceConnector(IPluginContext context)
 
     private async Task<string?> ConnectToAsync(TfClient tf, string collection, CancellationToken cancellationToken)
     {
-        var workspaces = await tf.GetWorkspacesAsync(collection, cancellationToken).ConfigureAwait(false);
-        List<QuickPickItem> choices = [new(NewWorkspace) { Description = "Create one on this computer" }];
-        choices.AddRange(workspaces.Select(w => new QuickPickItem(w) { Tag = w }));
-        if (await context.Window.ShowQuickPickAsync(choices, $"A workspace on {collection}", cancellationToken).ConfigureAwait(false) is not { } chosen)
+        IReadOnlyList<string> workspaces;
+        QuickPickItem? chosen;
+        while (true)
+        {
+            workspaces = await tf.GetWorkspacesAsync(collection, cancellationToken).ConfigureAwait(false);
+            List<QuickPickItem> choices = [new(NewWorkspace) { Description = "Create one on this computer" }];
+            choices.AddRange(workspaces.Select(w => new QuickPickItem(w) { Tag = w }));
+            if (manager is not null)
+            {
+                choices.Add(new QuickPickItem(ManageWorkspaces) { Description = "Edit, add or remove workspaces and their working folders", Tag = manager });
+            }
+
+            chosen = await context.Window.ShowQuickPickAsync(choices, $"A workspace on {collection}", cancellationToken).ConfigureAwait(false);
+            if (chosen?.Tag is not WorkspaceManager)
+            {
+                break;
+            }
+
+            await manager!.ManageAsync(tf, collection, cancellationToken).ConfigureAwait(false); // then the list again
+        }
+
+        if (chosen is null)
         {
             return null;
         }
@@ -122,7 +142,8 @@ internal sealed class WorkspaceConnector(IPluginContext context)
         return await OpenAsync(folder, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<string?> AskCollectionAsync(string? currentCollection, CancellationToken cancellationToken)
+    /// <summary>The collection's URL, asked with the last one (or the open workspace's) filled in; null when cancelled.</summary>
+    internal async Task<string?> AskCollectionAsync(string? currentCollection, CancellationToken cancellationToken)
     {
         var value = currentCollection ?? _lastCollection ?? context.Settings.GetValue("tfvc.collection", string.Empty);
         while (true)
@@ -137,7 +158,7 @@ internal sealed class WorkspaceConnector(IPluginContext context)
 
             if (Uri.TryCreate(typed.Trim(), UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp))
             {
-                return url.AbsoluteUri;
+                return _lastCollection = url.AbsoluteUri;
             }
 
             value = typed;
@@ -207,10 +228,14 @@ internal sealed class WorkspaceConnector(IPluginContext context)
                 return folder;
             }
 
-            var choice = await context.Window.ShowNotificationAsync(
-                NotificationSeverity.Warning,
-                $"TFVC: {folder} isn't empty. tf get leaves the files it doesn't know, and reports conflicts where one has a server file's name.",
-                [UseIt],
+            var choice = await context.Window.ShowMessageAsync(
+                new MessageOptions($"{folder} isn't empty. Use it anyway?", [UseIt, ChooseAnother])
+                {
+                    Title = "Connect to TFVC Workspace",
+                    Detail = "tf get leaves the files it doesn't know, and reports conflicts where one has a server file's name.",
+                    Severity = NotificationSeverity.Warning,
+                    DefaultButton = ChooseAnother,
+                },
                 cancellationToken).ConfigureAwait(false);
             if (choice == UseIt)
             {
@@ -222,10 +247,13 @@ internal sealed class WorkspaceConnector(IPluginContext context)
     /// <summary>tf's own sign-in, in a terminal; true when it finished well (Connect goes on).</summary>
     private async Task<bool> SignInAsync(TfClient tf, string collection, CancellationToken cancellationToken)
     {
-        var choice = await context.Window.ShowNotificationAsync(
-            NotificationSeverity.Warning,
-            $"TFVC: tf isn't signed in to {collection}. Sign in with tf in a terminal; Connect goes on when it's done.",
-            [SignInInTerminal],
+        var choice = await context.Window.ShowMessageAsync(
+            new MessageOptions($"tf isn't signed in to {collection}.", [SignInInTerminal, "Cancel"])
+            {
+                Title = "Connect to TFVC Workspace",
+                Detail = "Sign in with tf in a terminal; Connect goes on when it's done.",
+                Severity = NotificationSeverity.Warning,
+            },
             cancellationToken).ConfigureAwait(false);
         if (choice != SignInInTerminal)
         {

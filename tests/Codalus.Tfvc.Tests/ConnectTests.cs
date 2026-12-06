@@ -161,7 +161,8 @@ public sealed class ConnectTests : IAsyncDisposable
 
         Assert.Equal(other, await ConnectAsync()); // the warning was dismissed: asked again
 
-        Assert.Contains(_context.Window.Notifications, n => n.Message.Contains("isn't empty", StringComparison.Ordinal));
+        var question = Assert.Single(_context.Window.Messages, m => m.Options.Message.Contains("isn't empty", StringComparison.Ordinal));
+        Assert.Equal([WorkspaceConnector.UseIt, WorkspaceConnector.ChooseAnother], question.Options.Buttons);
     }
 
     [Fact]
@@ -172,7 +173,7 @@ public sealed class ConnectTests : IAsyncDisposable
             ? FakeTf.Failed(100, "TF30063: You are not authorized to access https://dev.azure.com/contoso/.")
             : Answer(r);
         _terminals.OnOpen = () => signedIn = true;
-        _context.Window.NotificationResponder = n => n.Actions.Contains(WorkspaceConnector.SignInInTerminal) ? WorkspaceConnector.SignInInTerminal : null;
+        _context.Window.MessageResponder = m => m.Buttons.Contains(WorkspaceConnector.SignInInTerminal) ? WorkspaceConnector.SignInInTerminal : null;
         WorkspaceFolders = $"Workspace : CONTOSO-PC (Jane Doe)\n $/Contoso/Main: {Folder}\n";
         Input("Collection URL", Collection);
         Pick("CONTOSO-PC");

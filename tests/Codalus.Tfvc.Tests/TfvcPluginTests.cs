@@ -215,9 +215,12 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Assert.False(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", program, "pending", "tfvc"));
         Assert.DoesNotContain("undo", _tf.Commands);
 
-        _context.Window.NotificationResponder = n => n.Actions.Contains("Undo") ? "Undo" : null;
+        _context.Window.MessageResponder = m => m.Buttons.Contains("Undo Changes") ? "Undo Changes" : null;
         Assert.True(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", program, "pending", "tfvc"));
         Assert.Equal(["undo", "-noprompt", program], _tf.Last("undo").Arguments);
+        var question = _context.Window.Messages[^1];
+        Assert.Equal("Undo Pending Changes", question.Options.Title);
+        Assert.Equal("Cancel", question.Options.DefaultButton);
     }
 
     [Fact]
@@ -262,34 +265,84 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
     public async Task Editing_a_read_only_file_checks_it_out_first()
     {
         var readOnly = File(Path.Combine("src", "Program.cs"));
-        var writable = File(Path.Combine("src", "Other.cs"));
-        System.IO.File.SetAttributes(readOnly, FileAttributes.ReadOnly);
         await StartAsync();
 
-        _workspace.Edit(readOnly, writable, Path.Combine(_work, "outside.cs"));
-        await _plugin!.WhenIdleAsync();
+        var answer = await Provider().Provider.PrepareEditAsync([readOnly, Path.Combine(_work, "outside.cs")], Ct);
 
+        Assert.Equal(ReadOnlyEditAnswer.Writable, answer);
         Assert.Equal(["checkout", readOnly], _tf.Last("checkout").Arguments);
+        Assert.Equal("status", _tf.Commands[^1]); // read again after the check-out
+        Assert.Equal(ReadOnlyEditAnswer.Default, await Provider().Provider.PrepareEditAsync([Path.Combine(_work, "outside.cs")], Ct));
         Assert.Single(_tf.Requests, r => r.Arguments[0] == "checkout");
-        Assert.Equal("status", _tf.Commands[^1]); // read again once edits settle
     }
 
     [Fact]
-    public async Task No_check_out_on_edit_when_it_is_off_or_the_file_is_pending()
+    public async Task Editing_does_nothing_when_set_and_the_edits_stay_in_the_editor_unless_checked_in_items_are_locked()
     {
         var readOnly = File(Path.Combine("src", "Program.cs"));
-        var pending = File(Path.Combine("src", "Pending.cs"));
-        System.IO.File.SetAttributes(readOnly, FileAttributes.ReadOnly);
-        System.IO.File.SetAttributes(pending, FileAttributes.ReadOnly);
-        Pending.Add((pending, "lock"));
         await StartAsync();
+        _context.Settings.Set(CheckOut.EditingSetting, "nothing");
 
-        _workspace.Edit(pending);
-        _context.Settings.Set("tfvc.checkOutOnEdit", false);
-        _workspace.Edit(readOnly);
-        await _plugin!.WhenIdleAsync();
+        Assert.Equal(ReadOnlyEditAnswer.InMemory, await Provider().Provider.PrepareEditAsync([readOnly], Ct));
+        _context.Settings.Set(CheckOut.AllowEditingSetting, false);
+        Assert.Equal(ReadOnlyEditAnswer.Refused, await Provider().Provider.PrepareEditAsync([readOnly], Ct));
 
         Assert.DoesNotContain("checkout", _tf.Commands);
+    }
+
+    [Fact]
+    public async Task Editing_can_prompt_with_the_check_out_dialog_its_files_and_lock()
+    {
+        var program = File(Path.Combine("src", "Program.cs"));
+        var other = File(Path.Combine("src", "Other.cs"));
+        await StartAsync();
+        _context.Settings.Set(CheckOut.EditingSetting, "prompt");
+        TestDialog? shown = null;
+        _context.Window.DialogResponder = async dialog =>
+        {
+            shown = dialog;
+            await dialog.ChangeAsync(program, "false");
+            await dialog.ChangeAsync(other, "false");
+            Assert.False(await dialog.PressAsync(CheckOut.CheckOutButton)); // nothing checked: the dialog says so
+            Assert.Equal("Check at least one item.", dialog.Content.Children![^1].Text);
+            await dialog.ChangeAsync(other, "true");
+            await dialog.ChangeAsync("lock", CheckOut.LockTypes[3].Label);
+            Assert.True(await dialog.PressAsync(CheckOut.CheckOutButton));
+        };
+
+        var answer = await Provider().Provider.PrepareEditAsync([program, other], Ct);
+
+        Assert.Equal("Check Out", shown!.Options.Title);
+        Assert.Equal([program, other], shown.Find("files")!.Children!.Select(i => i.Id));
+        Assert.Equal(["checkout", "-lock:checkout", other], _tf.Last("checkout").Arguments);
+        Assert.Equal(ReadOnlyEditAnswer.InMemory, answer); // Program.cs stays read-only, its edits in the editor
+
+        _context.Window.DialogResponder = dialog => { dialog.Cancel(); return Task.CompletedTask; };
+        Assert.Equal(ReadOnlyEditAnswer.InMemory, await Provider().Provider.PrepareEditAsync([program], Ct));
+        Assert.Single(_tf.Requests, r => r.Arguments[0] == "checkout");
+    }
+
+    [Fact]
+    public async Task Saving_a_read_only_file_checks_it_out_or_saves_it_as_another_or_asks()
+    {
+        var program = File(Path.Combine("src", "Program.cs"));
+        await StartAsync();
+
+        Assert.Equal(ReadOnlySaveAnswer.Writable, await Provider().Provider.PrepareSaveAsync([program], Ct));
+        Assert.Equal(["checkout", program], _tf.Last("checkout").Arguments);
+
+        _context.Settings.Set(CheckOut.SavingSetting, "saveAs");
+        Assert.Equal(ReadOnlySaveAnswer.SaveAs, await Provider().Provider.PrepareSaveAsync([program], Ct));
+
+        _context.Settings.Set(CheckOut.SavingSetting, "prompt");
+        _context.Window.DialogResponder = dialog => { dialog.Cancel(); return Task.CompletedTask; };
+        Assert.Equal(ReadOnlySaveAnswer.Cancel, await Provider().Provider.PrepareSaveAsync([program], Ct));
+        Assert.Single(_tf.Requests, r => r.Arguments[0] == "checkout");
+
+        _tf.Answer = r => r.Arguments[0] == "checkout" ? FakeTf.Failed(100, "TF14098: Access Denied.") : Answer(r);
+        _context.Settings.Set(CheckOut.SavingSetting, "checkOut");
+        Assert.Equal(ReadOnlySaveAnswer.Default, await Provider().Provider.PrepareSaveAsync([program], Ct)); // the IDE asks: overwrite, save as
+        Assert.Contains(_context.Window.Notifications, n => n.Message.Contains("TF14098", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -352,7 +405,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         var csproj = System.IO.File.ReadAllText(Path.Combine(project, "Codalus.Tfvc.csproj"));
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
-        Assert.Equal("^1.5.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+        Assert.Equal("^1.6.0", root.GetProperty("engines").GetProperty("codalus").GetString());
     }
 
     public async ValueTask DisposeAsync()

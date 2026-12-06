@@ -2,24 +2,26 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE 1.2 or later (plugin API 1.5.0). Its versions are previews (`0.1.0-preview.N`) while it's tried against more of tf's output: turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+> **Preview.** It needs Codalus IDE 1.3 or later (plugin API 1.6.0). Its versions are previews (`0.1.0-preview.N`) while it's tried against more of tf's output: turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
 
 ## What it does
 
 **Connect to TFVC Workspace…** (File menu, the Source Control Providers window's toolbar, the command palette) gets you started:
 
 1. The collection's URL (`https://dev.azure.com/<organization>/`, or a server's collection; `tfvc.collection` suggests one).
-2. One of your workspaces on it, or **New workspace…**, local or server.
+2. One of your workspaces on it, or **New workspace…**, local or server (**Manage workspaces…** is in the same list).
 3. For a new mapping: a team project and a folder in it, browsed level by level (**Map this folder**), and a local folder for it.
 4. It creates the workspace, maps the folder, gets the files (cancellable) and opens the folder. A workspace that has a mapping already just opens its folder.
 
 When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done.
 
+**Manage Workspaces…** (File menu, the Pending Changes window's Actions, Connect's list, the command palette) is the classic IDE's dialog: your workspaces on the open workspace's collection (or one you name), on this computer or, with **Show remote workspaces**, on every computer. **Add…** and **Edit…** open **Edit Workspace**: the name, the comment, a new workspace's location (local or server), and the working folders, each added or edited in a dialog of its own (active or cloaked, the server folder browsed with **Browse…**, the local folder with your system's folder picker). Nothing changes until OK; when tf refuses something, the dialog says why and stays open. **Remove** deletes a workspace after asking: its pending changes are lost, its files stay on disk.
+
 Then the daily loop, for the workspace your solution or folder is in, in the **Pending Changes** window (View → Other Windows, or TFVC: Show Pending Changes; Connect opens it):
 
 Laid out as the classic IDE's:
 
-- **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…) at the top, then the **Comment** (Ctrl+Enter checks in).
+- **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…, Manage Workspaces…) at the top, then the **Comment** (Ctrl+Enter checks in).
 - **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
 - Select several files with Ctrl and Shift; double-click one to compare it with its workspace version. A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; a folder's acts on its files.
 - **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
@@ -27,7 +29,8 @@ Laid out as the classic IDE's:
 - **Find Shelvesets**: yours, or an owner's (`*` for everyone's). A shelveset's page shows its comment and files: double-click one to compare it with the version it was shelved from, then **Unshelve** or **Delete…**; the list's right-click menu has the same.
 
 The same changes are in the IDE's shared **Source Control Providers** window, with its own commit box and a file's menu there.
-- **Check out on edit**: start typing in a read-only file of a server workspace and it's checked out first (`tfvc.checkOutOnEdit`, on by default). Local workspaces need no check-out.
+- **Read-only files of a server workspace**, as the classic IDE's options for checked-in items: start typing in one and it's checked out (`tfvc.editing`: check out automatically, prompt for check out, or do nothing), and saving one checks it out too (`tfvc.saving`: check out automatically, prompt, or save as another file). **Prompt for check out** shows the **Check Out** dialog: the files with check boxes and the lock to take (unchanged, none, check-in or check-out). While a file isn't checked out, your edits stay in the editor, under a bar with **Make Writable**, until you save (`tfvc.allowEditingCheckedIn`; off, the file can't be edited). Local workspaces need no check-out.
+- Confirmations (Undo, Delete Shelveset, Remove Workspace) are the IDE's modal dialogs.
 - **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
 - **Get Latest Version** and **Refresh** also in the command palette (TFVC: …).
 
@@ -65,7 +68,9 @@ When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting
 |---|---|---|
 | `tfvc.location` | empty | The tf to use. Empty: `PATH`, then the classic IDE's installations (Windows). |
 | `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
-| `tfvc.checkOutOnEdit` | `true` | Check a read-only file out when you start editing it. |
+| `tfvc.editing` | `checkOut` | Editing a read-only file of a server workspace: `checkOut` (automatically), `prompt` (the Check Out dialog) or `nothing`. |
+| `tfvc.saving` | `checkOut` | Saving one: `checkOut`, `prompt`, or `saveAs` (another file). |
+| `tfvc.allowEditingCheckedIn` | `true` | Keep your edits of a file that isn't checked out in the editor until you save. Off: it can't be edited. |
 
 ## Building and testing
 

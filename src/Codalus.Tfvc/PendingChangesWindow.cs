@@ -75,6 +75,9 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             case ("connect", "click"):
                 await context.Commands.ExecuteAsync("tfvc.connect", cancellationToken).ConfigureAwait(false);
                 break;
+            case ("manageWorkspaces", "click"):
+                await context.Commands.ExecuteAsync("tfvc.manageWorkspaces", cancellationToken).ConfigureAwait(false);
+                break;
             case ("getLatest", "click"):
                 await context.Commands.ExecuteAsync("tfvc.getLatest", cancellationToken).ConfigureAwait(false);
                 break;
@@ -234,7 +237,15 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             return;
         }
 
-        var choice = await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, $"Delete the shelveset {shelveset.Name}? Its changes are lost.", ["Delete"], cancellationToken).ConfigureAwait(false);
+        var choice = await context.Window.ShowMessageAsync(
+            new MessageOptions($"Delete the shelveset {shelveset.Name}?", ["Delete", "Cancel"])
+            {
+                Title = "Delete Shelveset",
+                Detail = "Its changes are lost.",
+                Severity = NotificationSeverity.Warning,
+                DefaultButton = "Cancel",
+            },
+            cancellationToken).ConfigureAwait(false);
         if (choice != "Delete")
         {
             return;
@@ -398,7 +409,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             return ViewNode.Stack(
                 ViewNode.Heading("Pending Changes"),
                 ViewNode.Label(problem() ?? "The open solution or folder isn't in a TFVC workspace.", "muted"),
-                ViewNode.Button("connect", "Connect to TFVC Workspace…", primary: true));
+                ViewNode.Row(ViewNode.Button("connect", "Connect to TFVC Workspace…", primary: true), ViewNode.Link("manageWorkspaces", "Manage Workspaces…")));
         }
 
         return Current switch
@@ -436,7 +447,8 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
                     ViewNode.Separator(),
                     ViewNode.Button("undoAll", "Undo All…") with { Disabled = current.Status.Pending.Count == 0 },
                     ViewNode.Separator(),
-                    ViewNode.Button("connect", "Connect to TFVC Workspace…")) with { Style = "link" }),
+                    ViewNode.Button("connect", "Connect to TFVC Workspace…"),
+                    ViewNode.Button("manageWorkspaces", "Manage Workspaces…")) with { Style = "link" }),
             ViewNode.Heading("Comment"),
             ViewNode.TextArea("comment:" + Generation, comment, "Enter a check-in comment (Ctrl+Enter checks in)"),
             ViewNode.Heading($"Included Changes ({included.Count})"),

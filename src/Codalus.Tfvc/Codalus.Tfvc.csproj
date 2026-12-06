@@ -11,7 +11,7 @@
        Its id and version are the manifest's (the tests check). -->
   <PropertyGroup>
     <PackageId>codalus.tfvc</PackageId>
-    <Version>0.1.0-preview.4</Version>
+    <Version>0.1.0-preview.5</Version>
     <Authors>Codalus IDE contributors</Authors>
     <Description>TFVC (Team Foundation Version Control) for Codalus IDE: pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -30,7 +30,7 @@
   <ItemGroup>
     <!-- The plugin host provides the API at run time, so it isn't copied next to the plugin. 1.4.0: the Pending Changes
          window's row menus and multi-select (ViewNode.RowIds, RowContexts, MultiSelect). -->
-    <PackageReference Include="Codalus.Plugins.Abstractions" Version="1.5.0" ExcludeAssets="runtime" />
+    <PackageReference Include="Codalus.Plugins.Abstractions" Version="1.6.0" ExcludeAssets="runtime" />
   </ItemGroup>
   <ItemGroup>
     <None Update="codalus-plugin.json" CopyToOutputDirectory="PreserveNewest" />

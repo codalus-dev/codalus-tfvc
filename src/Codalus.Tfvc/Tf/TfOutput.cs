@@ -13,6 +13,12 @@ internal sealed record TfMapping(string ServerPath, string LocalPath);
 /// <param name="Mappings">Its working folders, cloaked ones left out.</param>
 internal sealed record TfWorkspaceInfo(string Name, string? Collection, IReadOnlyList<TfMapping> Mappings);
 
+/// <summary>A workspace in <c>tf workspaces -format:brief</c>'s table.</summary>
+internal sealed record TfWorkspaceRow(string Name, string Owner, string Computer, string Comment);
+
+/// <summary>A working folder of a workspace: a server folder mapped to a local one, or cloaked (left out).</summary>
+internal sealed record TfWorkingFolder(string ServerPath, string LocalPath, bool Cloaked);
+
 /// <summary>A pending (or detected) change of a file.</summary>
 /// <param name="LocalPath">The file.</param>
 /// <param name="ServerPath">Its server path, without a version.</param>
@@ -84,6 +90,17 @@ internal static partial class TfOutput
 
         return name is null || mappings.Count == 0 ? null : new TfWorkspaceInfo(name, collection, mappings);
     }
+
+    /// <summary>Every working folder <c>tf workfold</c> lists, cloaked ones too, in its order.</summary>
+    public static IReadOnlyList<TfWorkingFolder> ParseWorkingFolders(string text) =>
+    [
+        .. Lines(text).Select(l => MappingLine().Match(l)).Where(m => m.Success)
+            .Select(m => new TfWorkingFolder(m.Groups["server"].Value.TrimEnd(), m.Groups["local"].Value.Trim(), m.Groups["cloaked"].Success)),
+    ];
+
+    /// <summary><c>tf workspaces -format:brief</c>: name, owner, computer and comment per workspace.</summary>
+    public static IReadOnlyList<TfWorkspaceRow> ParseWorkspaceRows(string text) =>
+        [.. ParseTable(text).Where(r => r.Length >= 3 && r[0].Length > 0).Select(r => new TfWorkspaceRow(r[0], r[1], r[2], r.Length > 3 ? r[3] : string.Empty))];
 
     /// <summary>
     /// tf.exe's <c>tf status /format:detailed</c>: a block per change, its server path (<c>$/…;C12</c>) then indented
