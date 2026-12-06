@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-preview.7
+
+- **Adding a workspace with `tf.exe`** (Manage Workspaces' **Add…**, and Connect's **New workspace…**) no longer fails with "The option collection is not allowed". `tf.exe` refuses `/collection` when it unmaps a folder, which the plugin does right after creating a workspace (to drop the `$/` mapping `tf.exe` adds) and when you remove a working folder in **Edit Workspace**.
+
 ## 0.1.0-preview.6
 
 - **Signing in from any command.** When tf isn't signed in to the collection (TF30063, TF400813), every TFVC command (Get Latest Version, Check In, Shelve, Undo, Manage Workspaces…) asks to **Sign In in a Terminal**, runs tf's own sign-in there and then runs again. A refresh that fails the same way shows a notification with the same button. Before, only Connect offered it, and everything else just said tf wasn't authorized.

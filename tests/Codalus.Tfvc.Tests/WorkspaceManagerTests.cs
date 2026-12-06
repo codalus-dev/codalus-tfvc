@@ -180,6 +180,36 @@ public sealed class WorkspaceManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Tf_exe_unmaps_without_the_collection_which_it_refuses_there()
+    {
+        // tf.exe: "Creating the workspace failed: The option collection is not allowed." It maps $/ to the folder it
+        // creates a workspace in, and the unmap that removes that mapping had /collection.
+        string? createdIn = null;
+        _tf.Answer = r =>
+        {
+            if (r.Arguments is ["workspace", "-new", ..])
+            {
+                createdIn = r.WorkingDirectory;
+            }
+
+            return r.Arguments switch
+            {
+                ["workfold", "-unmap", ..] when r.Arguments.Any(a => a.StartsWith("-collection:", StringComparison.Ordinal)) => FakeTf.Failed(100, "The option collection is not allowed."),
+                ["workfold", "-collection:" + Collection, "-workspace:CONTOSO-NEW"] => FakeTf.Ok($"Workspace : CONTOSO-NEW (Jane Doe)\nCollection: {Collection}\n $/: {createdIn}\n"),
+                _ => FakeTf.Ok(),
+            };
+        };
+        var tf = new TfClient(new TfTool("tf.exe", TfFlavor.Exe), _tf, _context.Window.CreateOutputChannel("TFVC"));
+
+        await tf.CreateWorkspaceAsync(Collection, "CONTOSO-NEW", local: false, Ct);
+        await tf.RemoveWorkingFolderAsync(Collection, "CONTOSO-NEW", new TfWorkingFolder("$/Contoso/Tools", @"C:\src\Contoso\Tools", Cloaked: false), Ct);
+
+        Assert.Equal(
+            [["workfold", "-unmap", "-workspace:CONTOSO-NEW", createdIn!], ["workfold", "-unmap", "-workspace:CONTOSO-NEW", @"C:\src\Contoso\Tools"]],
+            _tf.Requests.Where(r => r.Arguments is ["workfold", "-unmap", ..]).Select(r => r.Arguments));
+    }
+
+    [Fact]
     public async Task Manage_workspaces_is_in_connects_list_and_the_list_comes_again_after_it()
     {
         var picks = new Queue<string>([WorkspaceConnector.ManageWorkspaces]);
