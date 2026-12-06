@@ -13,7 +13,7 @@ A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Tea
 3. For a new mapping: a team project and a folder in it, browsed level by level (**Map this folder**), and a local folder for it.
 4. It creates the workspace, maps the folder, gets the files (cancellable) and opens the folder. A workspace that has a mapping already just opens its folder.
 
-When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done.
+When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done (every other TFVC command offers the same, then runs again).
 
 **Manage Workspaces…** (File menu, the Pending Changes window's Actions, Connect's list, the command palette) is the classic IDE's dialog: your workspaces on the open workspace's collection (or one you name), on this computer or, with **Show remote workspaces**, on every computer. **Add…** and **Edit…** open **Edit Workspace**: the name, the comment, a new workspace's location (local or server), and the working folders, each added or edited in a dialog of its own (active or cloaked, the server folder browsed with **Browse…**, the local folder with your system's folder picker). Nothing changes until OK; when tf refuses something, the dialog says why and stays open. **Remove** deletes a workspace after asking: its pending changes are lost, its files stay on disk.
 
@@ -60,7 +60,7 @@ The plugin never asks for or stores credentials: tf does.
   tf workspaces -collection:https://dev.azure.com/<organization>/ -login:<you>,<token>
   ```
 
-When tf can't sign in, the plugin says so (TF30063, TF400813) instead of waiting; Connect offers to run tf's sign-in in a terminal (`tf workspaces -collection:<url>`), where tf asks for what it needs.
+When tf isn't signed in (TF30063, TF400813), the plugin doesn't wait on a prompt nobody sees: Connect, every TFVC command and the notification of a failed refresh offer **Sign In in a Terminal**, which runs tf's sign-in there (`tf workspaces -collection:<url>`), where tf asks for what it needs. The command then runs again.
 
 ## Settings
 

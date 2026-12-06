@@ -19,6 +19,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private IOutputChannel _output = null!;
     private WorkspaceConnector _connector = null!;
     private WorkspaceManager _manager = null!;
+    private TfSignIn _signIn = null!;
     private CheckOut _checkOut = null!;
     private PendingChangesWindow _window = null!;
     private IDisposable? _registration;
@@ -54,6 +55,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _context = context;
         _output = context.Window.CreateOutputChannel("TFVC");
         _manager = new WorkspaceManager(context);
+        _signIn = new TfSignIn(context);
         _connector = new WorkspaceConnector(context, _manager);
         _checkOut = new CheckOut(context, Report);
         _window = new PendingChangesWindow(context, () => Workspace, () => _problem);
@@ -586,34 +588,60 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private void Register(string id, Func<CommandInvocation, CancellationToken, Task<object?>> handler) =>
         _context.Subscriptions.Add(_context.Commands.Register(id, async (invocation, ct) =>
         {
-            try
+            for (var signedIn = false; ; signedIn = true)
             {
-                return await handler(invocation, ct).ConfigureAwait(false);
-            }
-            catch (TfvcMessage ex)
-            {
-                Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: _lifetime.Token));
-                return null;
-            }
-            catch (TfException ex)
-            {
-                Report(ex);
-                return null;
+                try
+                {
+                    return await handler(invocation, ct).ConfigureAwait(false);
+                }
+                catch (TfvcMessage ex)
+                {
+                    Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: _lifetime.Token));
+                    return null;
+                }
+                catch (TfException ex) when (ex.SignIn && !signedIn && _tf is { } tf && SignInCollection is { } collection)
+                {
+                    // tf's sign-in in a terminal, then the command once more.
+                    if (!await _signIn.SignInAsync(tf, collection, "Sign In to TFVC", "the command runs again when it's done.", ct).ConfigureAwait(false))
+                    {
+                        return null;
+                    }
+                }
+                catch (TfException ex)
+                {
+                    Report(ex);
+                    return null;
+                }
             }
         }));
+
+    /// <summary>The collection to sign in to: the open workspace's, else the one the user last named.</summary>
+    private string? SignInCollection => Workspace?.Info.Collection ?? _connector.LastCollection;
 
     /// <summary>Shows a tf failure, with the way to its whole output.</summary>
     private void Report(TfException ex)
     {
         _context.Log.Warning(ex.Message);
-        Track(ShowFailureAsync(ex.Message));
+        Track(ShowFailureAsync(ex));
     }
 
-    private async Task ShowFailureAsync(string message)
+    private async Task ShowFailureAsync(TfException ex)
     {
-        if (await _context.Window.ShowNotificationAsync(NotificationSeverity.Error, "TFVC: " + message, ["Show Output"], _lifetime.Token).ConfigureAwait(false) == "Show Output")
+        // A refresh in the background isn't the user's doing: its sign-in is a notification's button, not a question.
+        var signIn = ex.SignIn && _tf is not null && SignInCollection is not null;
+        string[] actions = signIn ? [TfSignIn.SignInInTerminal, "Show Output"] : ["Show Output"];
+        switch (await _context.Window.ShowNotificationAsync(NotificationSeverity.Error, "TFVC: " + ex.Message, actions, _lifetime.Token).ConfigureAwait(false))
         {
-            _output.Show();
+            case "Show Output":
+                _output.Show();
+                break;
+            case TfSignIn.SignInInTerminal when _tf is { } tf && SignInCollection is { } collection:
+                if (await _signIn.SignInAsync(tf, collection, "Sign In to TFVC", string.Empty, _lifetime.Token, ask: false).ConfigureAwait(false))
+                {
+                    await DetectAsync(force: true, report: false, _lifetime.Token).ConfigureAwait(false);
+                }
+
+                break;
         }
     }
 

@@ -12,6 +12,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
     private readonly string _work = Directory.CreateTempSubdirectory("codalus-tfvc-").FullName;
     private readonly FakeTf _tf = new();
     private readonly FakeWorkspace _workspace = new();
+    private readonly FakeTerminals _terminals = new();
     private readonly TestPluginContext _context;
     private TfvcPlugin? _plugin;
     private bool _hasTf = true;
@@ -21,7 +22,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Root = Path.Combine(_work, "Main");
         Solution = Path.Combine(Root, "src");
         Directory.CreateDirectory(Solution);
-        _context = new TestPluginContext("codalus.tfvc") { Workspace = _workspace };
+        _context = new TestPluginContext("codalus.tfvc") { Workspace = _workspace, Terminals = _terminals };
         _context.Commands.OnShellCommand("workbench.view." + PendingChangesWindow.ViewId, _ => null); // shows the window
         _tf.Answer = Answer;
     }
@@ -343,6 +344,59 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         _context.Settings.Set(CheckOut.SavingSetting, "checkOut");
         Assert.Equal(ReadOnlySaveAnswer.Default, await Provider().Provider.PrepareSaveAsync([program], Ct)); // the IDE asks: overwrite, save as
         Assert.Contains(_context.Window.Notifications, n => n.Message.Contains("TF14098", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_command_tf_isnt_signed_in_for_signs_in_in_a_terminal_and_runs_again()
+    {
+        var signedIn = false;
+        _tf.Answer = r => r.Arguments[0] == "get" && !signedIn ? FakeTf.Failed(100, "TF30063: You are not authorized to access https://dev.azure.com/contoso/.") : Answer(r);
+        _terminals.OnOpen = () => signedIn = true;
+        _context.Window.MessageResponder = m => m.Buttons.Contains(TfSignIn.SignInInTerminal) ? TfSignIn.SignInInTerminal : null;
+        await StartAsync();
+
+        await _context.Commands.ExecuteAsync<string>("tfvc.getLatest");
+
+        var question = Assert.Single(_context.Window.Messages);
+        Assert.Equal("tf isn't signed in to https://dev.azure.com/contoso/.", question.Options.Message);
+        var terminal = Assert.Single(_terminals.Opened);
+        Assert.Equal(["workspaces", "-collection:https://dev.azure.com/contoso/"], terminal.Arguments);
+        Assert.Equal(2, _tf.Requests.Count(r => r.Arguments[0] == "get")); // and again, signed in
+        Assert.DoesNotContain(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Error);
+    }
+
+    [Fact]
+    public async Task Declining_to_sign_in_runs_nothing_more_and_a_second_refusal_isnt_asked_again()
+    {
+        _tf.Answer = r => r.Arguments[0] == "get" ? FakeTf.Failed(100, "TF400813: The user is not authorized to access this resource.") : Answer(r);
+        await StartAsync();
+
+        await _context.Commands.ExecuteAsync<string>("tfvc.getLatest"); // declined
+        Assert.Empty(_terminals.Opened);
+        Assert.Single(_tf.Requests, r => r.Arguments[0] == "get");
+
+        // Signed in, and tf still refuses: said once, not asked in a loop.
+        _context.Window.MessageResponder = m => TfSignIn.SignInInTerminal;
+        await _context.Commands.ExecuteAsync<string>("tfvc.getLatest");
+        Assert.Single(_terminals.Opened);
+        Assert.Equal(3, _tf.Requests.Count(r => r.Arguments[0] == "get"));
+        Assert.Contains(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Error && n.Message.Contains("isn't signed in", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refresh_tf_isnt_signed_in_for_offers_to_sign_in_and_reads_again()
+    {
+        var signedIn = false;
+        _tf.Answer = r => r.Arguments[0] == "status" && !signedIn ? FakeTf.Failed(100, "TF30063: You are not authorized to access https://dev.azure.com/contoso/.") : Answer(r);
+        _terminals.OnOpen = () => signedIn = true;
+        _context.Window.NotificationResponder = n => n.Actions.Contains(TfSignIn.SignInInTerminal) ? TfSignIn.SignInInTerminal : null;
+
+        await StartAsync();
+        await _plugin!.WhenIdleAsync();
+
+        Assert.Single(_terminals.Opened);
+        Assert.Empty(_context.Window.Messages); // the notification's button was the user's answer
+        Assert.Equal("status", _tf.Commands[^1]); // read again, signed in
     }
 
     [Fact]
