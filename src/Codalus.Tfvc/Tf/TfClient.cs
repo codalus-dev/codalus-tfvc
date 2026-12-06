@@ -453,7 +453,7 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             all.Contains("End User License Agreement", StringComparison.OrdinalIgnoreCase) || all.Contains("tf eula", StringComparison.OrdinalIgnoreCase)
                 ? "Team Explorer Everywhere's license isn't accepted yet: run \"tf eula -accept\" once in a terminal."
             : signIn
-                ? "tf isn't signed in to the server. Sign in with tf once in a terminal (see the TFVC plugin's README), then try again."
+                ? "tf isn't signed in to the server."
             : TfOutput.FirstLine(result.Error, result.Output) is { Length: > 0 } line ? line
             : $"tf exited with code {result.ExitCode}.";
         return new TfException($"{operation} failed: {message}", all.Trim(), signIn);

@@ -11,6 +11,8 @@ namespace Codalus.Tfvc;
 /// </summary>
 internal sealed class WorkspaceManager(IPluginContext context)
 {
+    private readonly TfSignIn _signIn = new(context);
+
     public const string ManageId = "tfvc.workspaces";
     public const string EditId = "tfvc.editWorkspace";
     public const string FolderId = "tfvc.workingFolder";
@@ -106,6 +108,24 @@ internal sealed class WorkspaceManager(IPluginContext context)
                         }
 
                         break;
+                }
+            }
+            catch (TfException ex) when (ex.SignIn)
+            {
+                try
+                {
+                    if (await _signIn.SignInAsync(tf, collection, "Manage Workspaces", "the list is read again when it's done.", cancellationToken).ConfigureAwait(false))
+                    {
+                        await ReloadAsync().ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        Show(ex.Message);
+                    }
+                }
+                catch (TfException again)
+                {
+                    Show(again.Message);
                 }
             }
             catch (TfException ex)

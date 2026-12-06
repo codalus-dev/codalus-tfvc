@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-preview.6
+
+- **Signing in from any command.** When tf isn't signed in to the collection (TF30063, TF400813), every TFVC command (Get Latest Version, Check In, Shelve, Undo, Manage Workspaces…) asks to **Sign In in a Terminal**, runs tf's own sign-in there and then runs again. A refresh that fails the same way shows a notification with the same button. Before, only Connect offered it, and everything else just said tf wasn't authorized.
+
 ## 0.1.0-preview.5
 
 Needs Codalus IDE 1.3 or later (plugin API 1.6.0).

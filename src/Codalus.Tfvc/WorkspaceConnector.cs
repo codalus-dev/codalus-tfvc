@@ -16,9 +16,13 @@ internal sealed class WorkspaceConnector(IPluginContext context, WorkspaceManage
     internal const string MapAnother = "Map another server folder…";
     internal const string UseIt = "Use It";
     internal const string ChooseAnother = "Choose Another";
-    internal const string SignInInTerminal = "Sign In in a Terminal";
+    internal const string SignInInTerminal = TfSignIn.SignInInTerminal;
 
+    private readonly TfSignIn _signIn = new(context);
     private string? _lastCollection;
+
+    /// <summary>The collection the user last named (Connect, Manage Workspaces).</summary>
+    internal string? LastCollection => _lastCollection;
 
     /// <summary>Connects, and returns the folder it opened; null when the user cancelled.</summary>
     /// <param name="tf">The user's tf.</param>
@@ -244,44 +248,8 @@ internal sealed class WorkspaceConnector(IPluginContext context, WorkspaceManage
         }
     }
 
-    /// <summary>tf's own sign-in, in a terminal; true when it finished well (Connect goes on).</summary>
-    private async Task<bool> SignInAsync(TfClient tf, string collection, CancellationToken cancellationToken)
-    {
-        var choice = await context.Window.ShowMessageAsync(
-            new MessageOptions($"tf isn't signed in to {collection}.", [SignInInTerminal, "Cancel"])
-            {
-                Title = "Connect to TFVC Workspace",
-                Detail = "Sign in with tf in a terminal; Connect goes on when it's done.",
-                Severity = NotificationSeverity.Warning,
-            },
-            cancellationToken).ConfigureAwait(false);
-        if (choice != SignInInTerminal)
-        {
-            return false;
-        }
-
-        ITerminal terminal;
-        try
-        {
-            terminal = await context.Terminals.CreateAsync(
-                new TerminalOptions { Name = "TFVC sign-in", Program = tf.Tool.Path, Arguments = ["workspaces", "-collection:" + collection] },
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (NotSupportedException)
-        {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Error, $"TFVC: run \"tf workspaces -collection:{collection}\" in a terminal to sign in, then connect again.", cancellationToken: cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-
-        var exitCode = await terminal.Exited.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (exitCode is 0 or 1)
-        {
-            return true;
-        }
-
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Error, $"TFVC: tf's sign-in didn't finish (exit code {exitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}).", cancellationToken: cancellationToken).ConfigureAwait(false);
-        return false;
-    }
+    private Task<bool> SignInAsync(TfClient tf, string collection, CancellationToken cancellationToken) =>
+        _signIn.SignInAsync(tf, collection, "Connect to TFVC Workspace", "Connect goes on when it's done.", cancellationToken);
 
     private async Task<string> OpenAsync(string folder, CancellationToken cancellationToken)
     {
