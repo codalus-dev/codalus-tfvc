@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-> **Preview.** It needs Codalus IDE 1.3 or later (plugin API 1.6.0). Its versions are previews (`0.1.0-preview.N`) while it's tried against more of tf's output: turn on the setting `plugins.prerelease` to see them in the Plugin Gallery.
+It needs Codalus IDE 1.3 or later (plugin API 1.6.0). Install it from the Plugin Gallery.
 
 ## What it does
 

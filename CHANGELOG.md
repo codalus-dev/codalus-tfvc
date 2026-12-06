@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0
+
+The first release that isn't a preview, the same as 0.1.0-preview.7. Needs Codalus IDE 1.3 or later (plugin API 1.6.0).
+
+- **Connect to TFVC Workspace…**: pick or create a workspace on a collection, map a server folder, get the files and open the folder.
+- **Manage Workspaces…** and **Edit Workspace**: your workspaces on this computer or every one, their working folders (active or cloaked), Add, Edit and Remove.
+- **The Pending Changes window**: Check In, Shelve and Find Shelvesets, Get Latest Version, Undo, included and excluded changes as trees or lists, detected adds and deletes to promote, compare with the workspace version and View History.
+- **Read-only files of a server workspace** are checked out on edit or save (`tfvc.editing`, `tfvc.saving`), or through the **Check Out** dialog.
+- **Signing in**: when tf isn't signed in, any command offers to run tf's sign-in in a terminal, then runs again. The plugin never asks for or stores credentials.
+- Works with `tf.exe` (Windows) and Team Explorer Everywhere (Windows, macOS, Linux).
+
 ## 0.1.0-preview.7
 
 - **Adding a workspace with `tf.exe`** (Manage Workspaces' **Add…**, and Connect's **New workspace…**) no longer fails with "The option collection is not allowed". `tf.exe` refuses `/collection` when it unmaps a folder, which the plugin does right after creating a workspace (to drop the `$/` mapping `tf.exe` adds) and when you remove a working folder in **Edit Workspace**.
