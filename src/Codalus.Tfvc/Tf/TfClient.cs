@@ -88,7 +88,7 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     public async Task RemoveWorkingFolderAsync(string collection, string workspace, TfWorkingFolder folder, CancellationToken cancellationToken) =>
         Expect("Removing the working folder", folder.Cloaked
             ? await RunAsync(null, cancellationToken, "workfold", "-decloak", "-collection:" + collection, "-workspace:" + workspace, folder.ServerPath).ConfigureAwait(false)
-            : await RunAsync(null, cancellationToken, "workfold", "-unmap", "-collection:" + collection, "-workspace:" + workspace, folder.LocalPath).ConfigureAwait(false));
+            : await RunAsync(null, cancellationToken, Unmap(collection, workspace, folder.LocalPath)).ConfigureAwait(false));
 
     /// <summary>Adds a working folder: maps it, or cloaks it.</summary>
     public async Task AddWorkingFolderAsync(string collection, string workspace, TfWorkingFolder folder, CancellationToken cancellationToken)
@@ -139,7 +139,7 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             var created = await GetWorkspaceAsync(collection, workspace, cancellationToken).ConfigureAwait(false);
             foreach (var mapping in created?.Mappings ?? [])
             {
-                Expect("Creating the workspace", await RunAsync(null, cancellationToken, "workfold", "-unmap", "-collection:" + collection, "-workspace:" + workspace, mapping.LocalPath).ConfigureAwait(false));
+                Expect("Creating the workspace", await RunAsync(null, cancellationToken, Unmap(collection, workspace, mapping.LocalPath)).ConfigureAwait(false));
             }
         }
         finally
@@ -157,6 +157,15 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             }
         }
     }
+
+    /// <summary>
+    /// Unmaps a local folder. tf.exe refuses <c>/collection</c> there ("The option collection is not allowed"): the
+    /// workspace's name finds it among this computer's workspaces. Team Explorer Everywhere takes the collection.
+    /// </summary>
+    private string[] Unmap(string collection, string workspace, string localPath) =>
+        tool.Flavor == TfFlavor.Exe
+            ? ["workfold", "-unmap", "-workspace:" + workspace, localPath]
+            : ["workfold", "-unmap", "-collection:" + collection, "-workspace:" + workspace, localPath];
 
     /// <summary>Maps <paramref name="serverPath"/> to <paramref name="localPath"/> in the workspace.</summary>
     public async Task MapAsync(string collection, string workspace, string serverPath, string localPath, CancellationToken cancellationToken) =>
