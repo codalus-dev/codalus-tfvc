@@ -25,7 +25,7 @@ public sealed class ConnectTests : IAsyncDisposable
             _opened.Add(args[0].GetString()!);
             return null;
         });
-        _context.Commands.OnShellCommand("workbench.view.tfvc.pendingChanges", _ =>
+        _context.Commands.OnShellCommand("workbench.view.tfvc.teamExplorer", _ =>
         {
             _shown++;
             return null;

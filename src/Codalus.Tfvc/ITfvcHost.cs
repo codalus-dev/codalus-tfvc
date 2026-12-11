@@ -1,0 +1,28 @@
+using Codalus.Tfvc.Tf;
+
+namespace Codalus.Tfvc;
+
+/// <summary>What the plugin's windows read from it: the current workspace, what tf is doing, and the workspaces to switch to.</summary>
+internal interface ITfvcHost
+{
+    /// <summary>The current workspace: the open solution's, or the one picked in a Workspace drop-down.</summary>
+    TfvcWorkspace? Workspace { get; }
+
+    /// <summary>Why there's no workspace, when there isn't.</summary>
+    string? Problem { get; }
+
+    /// <summary>What tf is doing now.</summary>
+    TfActivity Activity { get; }
+
+    /// <summary>The user's workspaces on the current one's collection, on this computer (read in the background).</summary>
+    IReadOnlyList<string> Workspaces { get; }
+
+    /// <summary>The solutions in the current workspace's working folders.</summary>
+    SolutionScanner Solutions { get; }
+
+    /// <summary>Makes another of the user's workspaces current, for Team Explorer and the Source Control Explorer.</summary>
+    Task SwitchWorkspaceAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>Keeps track of work started in the background, whose failure goes to the log.</summary>
+    void Track(Task task);
+}

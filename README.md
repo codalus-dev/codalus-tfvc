@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-It needs Codalus IDE 1.3 or later (plugin API 1.6.0). Install it from the Plugin Gallery.
+It needs Codalus IDE 1.4 or later (plugin API 1.7.0). Install it from the Plugin Gallery.
 
 ## What it does
 
@@ -15,11 +15,19 @@ It needs Codalus IDE 1.3 or later (plugin API 1.6.0). Install it from the Plugin
 
 When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's own sign-in in a terminal, and Connect goes on when it's done (every other TFVC command offers the same, then runs again).
 
-**Manage Workspaces…** (File menu, the Pending Changes window's Actions, Connect's list, the command palette) is the classic IDE's dialog: your workspaces on the open workspace's collection (or one you name), on this computer or, with **Show remote workspaces**, on every computer. **Add…** and **Edit…** open **Edit Workspace**: the name, the comment, a new workspace's location (local or server), and the working folders, each added or edited in a dialog of its own (active or cloaked, the server folder browsed with **Browse…**, the local folder with your system's folder picker). Nothing changes until OK; when tf refuses something, the dialog says why and stays open. **Remove** deletes a workspace after asking: its pending changes are lost, its files stay on disk.
+**Manage Workspaces…** (File menu, Team Explorer's Settings and Pending Changes' Actions, Connect's list, the command palette) is the classic IDE's dialog: your workspaces on the open workspace's collection (or one you name), on this computer or, with **Show remote workspaces**, on every computer. **Add…** and **Edit…** open **Edit Workspace**: the name, the comment, a new workspace's location (local or server), and the working folders, each added or edited in a dialog of its own (active or cloaked, the server folder browsed with **Browse…**, the local folder with your system's folder picker). Nothing changes until OK; when tf refuses something, the dialog says why and stays open. **Remove** deletes a workspace after asking: its pending changes are lost, its files stay on disk.
 
-Then the daily loop, for the workspace your solution or folder is in, in the **Pending Changes** window (View → Other Windows, or TFVC: Show Pending Changes; Connect opens it):
+### Team Explorer
 
-Laid out as the classic IDE's:
+**Team Explorer** (View → Team Explorer, or TFVC: Team Explorer; Connect opens it) is the workspace's window, as the classic IDE's: pages under **Back** and **Home** buttons and a **Refresh** button. While tf works, a bar under them says what's running ("Getting files…", "Reading the pending changes…"), and the button you pressed stays disabled until it's done. Long operations (Get Latest, Check In, Shelve) also show their progress in the status bar.
+
+- **Home**: the team project and its collection, and tiles for **Pending Changes**, **Source Control Explorer**, **Work Items** and **Builds** (the project's pages on the web portal, in your browser) and **Settings**. **Project** has the **Web Portal** and **Task Board** links. **Solutions** lists the solutions (`.sln`, `.slnx`) in the workspace's working folders (found in the background, four folders deep, past `bin`, `obj`, `node_modules` and cloaked folders): double-click one to open it. **New…**, **Open…** and **Show Folder View** are there too, with the **Workspace** drop-down.
+- **Settings**: **Manage Workspaces…**, Connect, the TFVC settings and tf's output.
+- **The Workspace drop-down** (Home, Pending Changes and the Source Control Explorer) switches to another of your workspaces on the collection: Team Explorer, the Source Control Explorer and the Source Control Providers window follow it. The open solution stays open.
+
+### Pending Changes
+
+The daily loop, for the current workspace (the one your solution or folder is in, until you pick another): every pending change in **all of its working folders**, not only the folder that's open. On Team Explorer's **Pending Changes** page (TFVC: Show Pending Changes), laid out as the classic IDE's:
 
 - **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…, Manage Workspaces…) at the top, then the **Comment** (Ctrl+Enter checks in).
 - **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
@@ -32,11 +40,22 @@ The same changes are in the IDE's shared **Source Control Providers** window, wi
 - **Read-only files of a server workspace**, as the classic IDE's options for checked-in items: start typing in one and it's checked out (`tfvc.editing`: check out automatically, prompt for check out, or do nothing), and saving one checks it out too (`tfvc.saving`: check out automatically, prompt, or save as another file). **Prompt for check out** shows the **Check Out** dialog: the files with check boxes and the lock to take (unchanged, none, check-in or check-out). While a file isn't checked out, your edits stay in the editor, under a bar with **Make Writable**, until you save (`tfvc.allowEditingCheckedIn`; off, the file can't be edited). Local workspaces need no check-out.
 - Confirmations (Undo, Delete Shelveset, Remove Workspace) are the IDE's modal dialogs.
 - **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
+
+### Source Control Explorer
+
+**Source Control Explorer** (View → Other Windows, Team Explorer's Home, or TFVC: Source Control Explorer) opens in a document tab, at the open solution's server folder, as the classic IDE's:
+
+- The collection's folders as a tree on the left. Each folder is read from the server (`tf dir`) when you first expand it, and kept until **Refresh**.
+- On the right, the selected folder's **Local Path** (or **Not mapped**, a link to map it) over its items: **Name**, **Pending Change** and **User** (everyone's pending changes, not only yours), **Latest** (whether your workspace has the latest version: Yes, No, Not downloaded) and **Last Check-in**. The names come first; the rest follows as tf answers. Your workspace's pending adds are listed too. Double-click a folder to open it, a file to open it in the editor (the workspace's copy, or the server's latest version, read-only, when you don't have it).
+- **Source location** takes a server path to go to; the **Workspace** drop-down switches the workspace.
+- The toolbar and an item's right-click menu: **Refresh**, **New Folder…**, **Add Items to Folder…** (the files and folders in its local folder that the server doesn't have, to check), **Get Latest Version**, **Check Out for Edit**, **Check In Pending Changes…** (Team Explorer's Pending Changes), **Undo Pending Changes…**, **Compare with Latest Version** and **View History**, and under **Advanced**: **Get Specific Version…** (a changeset, a date, a label or the workspace's version, and whether to overwrite writable files or get every file again), **Map to Local Folder…**, **Open**, **Rename…**, **Delete…**, **Cloak**, **Decloak** and **Properties…**.
+
+Reading folders, properties, history and shelvesets doesn't wait for the workspace's own tf commands: you can browse while Get Latest runs.
 - **Get Latest Version** and **Refresh** also in the command palette (TFVC: …).
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items and check-in policies.
+Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies.
 
 ## Your tf
 
@@ -80,7 +99,9 @@ dotnet test
 dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 ```
 
-The tests run the plugin in memory (`Codalus.Plugins.Testing`) with a stand-in for tf: they never reach a server or need a real tf. tf's output formats are in `tests/Codalus.Tfvc.Tests/Recorded/`; when a real tf writes something they don't cover, add its output there with a test.
+The tests run the plugin in memory (`Codalus.Plugins.Testing`) with a stand-in for tf: they never reach a server or need a real tf. tf's output formats are in `tests/Codalus.Tfvc.Tests/Recorded/`; when a real tf writes something they don't cover, add its output there with a test. Its `README.md` lists the files that are stand-ins until a real tf records them (`eng/record-tf.ps1` for `tf.exe`, `eng/record-tf.sh` for Team Explorer Everywhere).
+
+Until Codalus IDE publishes the plugin API a change needs, `eng/ide-packages.sh <codalus-ide checkout>` packs it into `.ide-packages/`, which the build uses when the folder is there.
 
 To try it in Codalus IDE: `codalus --plugin-dir src/Codalus.Tfvc/bin/Debug/net10.0`, or open `Codalus.Tfvc.slnx` and use **Debug → Run Plugin in Development Instance**.
 

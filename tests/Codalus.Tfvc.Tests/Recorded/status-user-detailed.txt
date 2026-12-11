@@ -1,0 +1,28 @@
+$/Contoso/Main/Contoso.slnx;C1200
+  User       : John Smith
+  Date       : Friday, November 27, 2026 11:42:10 AM
+  Lock       : checkout
+  Change     : edit
+  Workspace  : FABRIKAM-PC
+  Local item : [FABRIKAM-PC] C:\work\Contoso\Main\Contoso.slnx
+  File type  : utf-8
+
+$/Contoso/Main/README.md;C1180
+  User       : Jane Doe
+  Date       : Monday, November 30, 2026 9:15:55 AM
+  Lock       : none
+  Change     : edit
+  Workspace  : CONTOSO-PC
+  Local item : [CONTOSO-PC] C:\src\Contoso\Main\README.md
+  File type  : utf-8
+
+$/Contoso/Main/README.md;C1204
+  User       : John Smith
+  Date       : Monday, November 30, 2026 10:01:12 AM
+  Lock       : none
+  Change     : edit
+  Workspace  : FABRIKAM-PC
+  Local item : [FABRIKAM-PC] C:\work\Contoso\Main\README.md
+  File type  : utf-8
+
+3 change(s)

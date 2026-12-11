@@ -23,7 +23,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Solution = Path.Combine(Root, "src");
         Directory.CreateDirectory(Solution);
         _context = new TestPluginContext("codalus.tfvc") { Workspace = _workspace, Terminals = _terminals };
-        _context.Commands.OnShellCommand("workbench.view." + PendingChangesWindow.ViewId, _ => null); // shows the window
+        _context.Commands.OnShellCommand("workbench.view." + TeamExplorer.ViewId, _ => null); // shows the window
         _tf.Answer = Answer;
     }
 
@@ -244,7 +244,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Assert.Null(await _context.Commands.ExecuteAsync<string>("tfvc.checkOut", elsewhere));
 
         Assert.DoesNotContain("checkout", _tf.Commands);
-        Assert.Contains(_context.Window.Notifications, n => n.Message.Contains("isn't in the workspace's folder", StringComparison.Ordinal));
+        Assert.Contains(_context.Window.Notifications, n => n.Message.Contains("isn't in the workspace contoso-pc's working folders", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         var csproj = System.IO.File.ReadAllText(Path.Combine(project, "Codalus.Tfvc.csproj"));
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
-        Assert.Equal("^1.6.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+        Assert.Equal("^1.7.0", root.GetProperty("engines").GetProperty("codalus").GetString());
     }
 
     public async ValueTask DisposeAsync()
@@ -496,6 +496,11 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         };
         await _plugin.ActivateAsync(_context, Ct);
         await _plugin.WhenIdleAsync();
+        if (_context.Window.FindElement(TeamExplorer.ViewId, "pendingChanges") is not null)
+        {
+            // Team Explorer opens at Home: most tests are about Pending Changes.
+            await _context.Window.ClickAsync(TeamExplorer.ViewId, "pendingChanges");
+        }
     }
 
     private TestSourceControlProvider Provider() => Assert.Single(_context.SourceControl.Providers.Values);

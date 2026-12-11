@@ -5,12 +5,12 @@ using Codalus.Tfvc.Tf;
 namespace Codalus.Tfvc.Tests;
 
 /// <summary>
-/// The Pending Changes window (plugin API 1.5.0) as the classic IDE lays it out: its trees, row menus, exclusions,
-/// check-in, the Promote page, Shelve and the shelveset pages.
+/// Team Explorer's Pending Changes page (plugin API 1.5.0) as the classic IDE lays it out: its trees, row menus,
+/// exclusions, check-in, the Promote page, Shelve and the shelveset pages.
 /// </summary>
 public sealed partial class TfvcPluginTests
 {
-    private const string View = PendingChangesWindow.ViewId;
+    private const string View = TeamExplorer.ViewId;
 
     [Fact]
     public async Task The_window_shows_the_workspace_and_its_changes_as_folder_trees()
@@ -30,21 +30,21 @@ public sealed partial class TfvcPluginTests
         Assert.Equal("multiline", _context.Window.FindElement(View, "comment:0")!.Style);
 
         // Included Changes: a folder (its path) over its files, with the icon theme's icons; an edit has no description.
-        var included = Table(PendingChangesWindow.IncludedTable);
+        var included = Table(TeamExplorer.IncludedTable);
         Assert.True(included.MultiSelect);
-        Assert.Equal([PendingChangesWindow.FolderPrefix + Root, PendingChangesWindow.FolderPrefix + Solution], included.Children!.Select(f => f.Id));
+        Assert.Equal([TeamExplorer.FolderPrefix + Root, TeamExplorer.FolderPrefix + Solution], included.Children!.Select(f => f.Id));
         var src = included.Children![1];
         Assert.Equal(("folder:src", "folder"), (src.Icon, src.Context));
         Assert.Equal([(added, "New.cs", "[add]", "new", "file:New.cs"), (program, "Program.cs", "", "changed", "file:Program.cs")],
             src.Children!.Select(f => (f.Id!, f.Text!, f.Description!, f.Context!, f.Icon!)));
 
         // Excluded Changes is empty, with a link to the detected change.
-        Assert.Null(_context.Window.FindElement(View, PendingChangesWindow.ExcludedTable));
+        Assert.Null(_context.Window.FindElement(View, TeamExplorer.ExcludedTable));
         Assert.Equal("Detected: 1 add(s)", _context.Window.FindElement(View, "detected")!.Text);
 
         // View as List: the files alone, their folders as descriptions.
         await _context.Window.ClickAsync(View, "viewList");
-        Assert.Equal(new[] { program, added, readme }.Order(StringComparer.OrdinalIgnoreCase), Table(PendingChangesWindow.IncludedTable).Children!.Select(f => f.Id));
+        Assert.Equal(new[] { program, added, readme }.Order(StringComparer.OrdinalIgnoreCase), Table(TeamExplorer.IncludedTable).Children!.Select(f => f.Id));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed partial class TfvcPluginTests
 
         Assert.Contains("isn't in a TFVC workspace", Texts(), StringComparison.Ordinal);
         Assert.NotNull(_context.Window.FindElement(View, "connect"));
-        Assert.Null(_context.Window.FindElement(View, PendingChangesWindow.IncludedTable));
+        Assert.Null(_context.Window.FindElement(View, TeamExplorer.IncludedTable));
     }
 
     [Fact]
@@ -68,10 +68,10 @@ public sealed partial class TfvcPluginTests
         await StartAsync();
 
         // The row menu's arguments: the view, the table, the rows' ids.
-        Assert.Equal(other, await _context.Commands.ExecuteAsync<string>("tfvc.exclude", View, PendingChangesWindow.IncludedTable, new[] { other }));
+        Assert.Equal(other, await _context.Commands.ExecuteAsync<string>("tfvc.exclude", View, TeamExplorer.IncludedTable, new[] { other }));
 
-        Assert.Equal([program], Files(PendingChangesWindow.IncludedTable));
-        Assert.Equal([other], Files(PendingChangesWindow.ExcludedTable));
+        Assert.Equal([program], Files(TeamExplorer.IncludedTable));
+        Assert.Equal([other], Files(TeamExplorer.ExcludedTable));
         Assert.Equal(["pending", "excluded"], Provider().State!.Groups.Select(g => g.Id)); // the shared window too
 
         // Ctrl+Enter in the comment checks in the included file only, by name.
@@ -86,12 +86,12 @@ public sealed partial class TfvcPluginTests
         await _plugin!.DeactivateAsync(Ct);
         _context.DisposeSubscriptions();
         await StartAsync();
-        Assert.Equal([other], Files(PendingChangesWindow.ExcludedTable));
+        Assert.Equal([other], Files(TeamExplorer.ExcludedTable));
         Pending.RemoveAll(c => c.Path == other);
         await _context.Commands.ExecuteAsync<int?>("tfvc.refresh");
         Pending.Add((other, "edit"));
         await _context.Commands.ExecuteAsync<int?>("tfvc.refresh");
-        Assert.Contains(other, Files(PendingChangesWindow.IncludedTable));
+        Assert.Contains(other, Files(TeamExplorer.IncludedTable));
     }
 
     [Fact]
@@ -103,12 +103,12 @@ public sealed partial class TfvcPluginTests
         await StartAsync();
 
         await _context.Window.ClickAsync(View, "excludeAll");
-        Assert.Null(_context.Window.FindElement(View, PendingChangesWindow.IncludedTable));
+        Assert.Null(_context.Window.FindElement(View, TeamExplorer.IncludedTable));
         Assert.True(_context.Window.FindElement(View, "checkIn")!.Disabled);
-        Assert.Equal([a, b], Files(PendingChangesWindow.ExcludedTable));
+        Assert.Equal([a, b], Files(TeamExplorer.ExcludedTable));
 
         await _context.Window.ClickAsync(View, "includeAll");
-        Assert.Equal([a, b], Files(PendingChangesWindow.IncludedTable));
+        Assert.Equal([a, b], Files(TeamExplorer.IncludedTable));
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed partial class TfvcPluginTests
         await StartAsync();
         _context.Window.MessageResponder = m => m.Buttons.Contains("Undo Changes") ? "Undo Changes" : null;
 
-        Assert.True(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", View, PendingChangesWindow.IncludedTable, new[] { PendingChangesWindow.FolderPrefix + Solution }));
+        Assert.True(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", View, TeamExplorer.IncludedTable, new[] { TeamExplorer.FolderPrefix + Solution }));
 
         Assert.Contains(_context.Window.Messages, m => m.Options.Message.StartsWith("Undo pending changes to 2 files?", StringComparison.Ordinal));
         Assert.Equal(["undo", "-noprompt", a, b], _tf.Last("undo").Arguments);
@@ -140,8 +140,8 @@ public sealed partial class TfvcPluginTests
         });
         await StartAsync();
 
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.IncludedTable, "activate", program), Ct);
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.IncludedTable, "activate", PendingChangesWindow.FolderPrefix + Solution), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.IncludedTable, "activate", program), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.IncludedTable, "activate", TeamExplorer.FolderPrefix + Solution), Ct);
 
         Assert.Equal([["tfvc", program]], compared); // a folder's double-click only expands it
     }
@@ -154,11 +154,11 @@ public sealed partial class TfvcPluginTests
         Pending.AddRange([(a, "edit"), (b, "edit")]);
         await StartAsync();
 
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.IncludedTable, "select", b), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.IncludedTable, "select", b), Ct);
         Pending.Add((File("0.txt"), "edit"));
         await _context.Commands.ExecuteAsync<int?>("tfvc.refresh");
 
-        Assert.Equal(b, Table(PendingChangesWindow.IncludedTable).Value);
+        Assert.Equal(b, Table(TeamExplorer.IncludedTable).Value);
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed partial class TfvcPluginTests
 
         await _context.Window.ClickAsync(View, "detected");
         Assert.Contains("Promote Candidate Changes", Texts(), StringComparison.Ordinal);
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.DetectedTable, "select", notes), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.DetectedTable, "select", notes), Ct);
         await _context.Window.ClickAsync(View, "promote");
         Assert.Equal(["add", notes], _tf.Last("add").Arguments);
 
@@ -239,7 +239,7 @@ public sealed partial class TfvcPluginTests
 
         await _context.Commands.ExecuteAsync<object>("tfvc.findShelvesets");
         Assert.Equal(["shelvesets", "-format:brief"], _tf.Last("shelvesets").Arguments);
-        var list = Table(PendingChangesWindow.ShelvesetsTable);
+        var list = Table(TeamExplorer.ShelvesetsTable);
         Assert.Equal(["Login page;Jane Doe", "Hotfix 1.2;Jane Doe"], list.Children!.Select(s => s.Id));
         Assert.Equal("Jane Doe · The new login page, half done", list.Children![0].Description);
 
@@ -248,13 +248,13 @@ public sealed partial class TfvcPluginTests
         Assert.Equal(["shelvesets", "-format:brief", "-owner:*"], _tf.Last("shelvesets").Arguments);
 
         // A shelveset's details: its files under their server folder.
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.ShelvesetsTable, "activate", "Login page;Jane Doe"), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.ShelvesetsTable, "activate", "Login page;Jane Doe"), Ct);
         Assert.Equal(["status", "-shelveset:Login page;Jane Doe", "-recursive", "-format:xml"], _tf.Last("status").Arguments);
-        var files = Table(PendingChangesWindow.ShelvedTable).Children!.Single().Children!;
+        var files = Table(TeamExplorer.ShelvedTable).Children!.Single().Children!;
         Assert.Equal([("$/Contoso/Main/src/Login.cs", "changed"), ("$/Contoso/Main/src/LoginView.cs", "new")], files.Select(f => (f.Id!, f.Context!)));
 
         // Comparing a shelved file: the changeset it's based on against the shelved text, where it goes in the workspace.
-        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(PendingChangesWindow.ShelvedTable, "activate", "$/Contoso/Main/src/Login.cs"), Ct);
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent(TeamExplorer.ShelvedTable, "activate", "$/Contoso/Main/src/Login.cs"), Ct);
         Assert.Equal([login, "Login.cs;C1204", "base text\n", "Login.cs (Login page)", "shelved text\n"], diff!);
         Assert.Equal(["print", "-version:C1204", "$/Contoso/Main/src/Login.cs"], _tf.Requests.Where(r => r.Arguments[0] == "print").First().Arguments);
 
@@ -264,7 +264,7 @@ public sealed partial class TfvcPluginTests
         Assert.NotNull(_context.Window.FindElement(View, "checkIn"));
 
         _context.Window.MessageResponder = m => m.Buttons.Contains("Delete") ? "Delete" : null;
-        Assert.Null(await _context.Commands.ExecuteAsync<object>("tfvc.deleteShelveset", View, PendingChangesWindow.ShelvesetsTable, new[] { "Hotfix 1.2;Jane Doe" }));
+        Assert.Null(await _context.Commands.ExecuteAsync<object>("tfvc.deleteShelveset", View, TeamExplorer.ShelvesetsTable, new[] { "Hotfix 1.2;Jane Doe" }));
         Assert.Equal(["shelve", "-delete", "-noprompt", "Hotfix 1.2;Jane Doe"], _tf.Last("shelve").Arguments);
     }
 

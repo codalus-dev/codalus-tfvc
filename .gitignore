@@ -5,3 +5,4 @@ artifacts/
 .idea/
 *.user
 TestResults/
+.ide-packages/

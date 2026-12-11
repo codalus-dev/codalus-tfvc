@@ -5,8 +5,10 @@ namespace Codalus.Tfvc;
 
 /// <summary>
 /// TFVC through the user's tf. When a solution (or folder) opens, <c>tf workfold</c> says whether it's in a workspace; if
-/// it is, the working folder that holds it becomes a source control provider. Editing or saving a read-only file (a
-/// server workspace's) checks it out first, or asks, as <c>tfvc.editing</c> and <c>tfvc.saving</c> say (<see cref="Tfvc.CheckOut"/>).
+/// it is, the workspace becomes a source control provider, with the pending changes of all of its working folders, and the
+/// current workspace of Team Explorer and the Source Control Explorer (their Workspace drop-downs switch to another).
+/// Editing or saving a read-only file (a server workspace's) checks it out first, or asks, as <c>tfvc.editing</c> and
+/// <c>tfvc.saving</c> say (<see cref="Tfvc.CheckOut"/>).
 /// </summary>
 public sealed class TfvcPlugin : ICodalusPlugin
 {
@@ -21,7 +23,11 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private WorkspaceManager _manager = null!;
     private TfSignIn _signIn = null!;
     private CheckOut _checkOut = null!;
-    private PendingChangesWindow _window = null!;
+    private TeamExplorer _window = null!;
+    private SourceControlExplorer _explorer = null!;
+    private readonly TfActivity _activity = new();
+    private readonly SolutionScanner _solutions = new();
+    private IReadOnlyList<string> _workspaces = [];
     private IDisposable? _registration;
     private TfvcWorkspace? _workspace;
     private TfClient? _tf;
@@ -47,6 +53,9 @@ public sealed class TfvcPlugin : ICodalusPlugin
     /// <summary>How long edits settle before the changes are read again.</summary>
     internal TimeSpan RefreshDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>The solutions Team Explorer's Home lists. For tests.</summary>
+    internal SolutionScanner Solutions => _solutions;
+
     /// <summary>The workspace's provider, when the open solution is in one.</summary>
     internal TfvcWorkspace? Workspace => Volatile.Read(ref _workspace);
 
@@ -58,16 +67,26 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _signIn = new TfSignIn(context);
         _connector = new WorkspaceConnector(context, _manager);
         _checkOut = new CheckOut(context, Report);
-        _window = new PendingChangesWindow(context, () => Workspace, () => _problem);
+        var host = new Host(this);
+        _window = new TeamExplorer(context, host);
+        _explorer = new SourceControlExplorer(context, host, _output);
         try
         {
-            context.Subscriptions.Add(context.Window.OnViewEvent(PendingChangesWindow.ViewId, _window.OnEventAsync));
+            context.Subscriptions.Add(context.Window.OnViewEvent(TeamExplorer.ViewId, _window.OnEventAsync));
+            context.Subscriptions.Add(context.Window.OnViewEvent(SourceControlExplorer.ViewId, _explorer.OnEventAsync));
         }
         catch (NotSupportedException)
         {
             // No declarative views here: the Source Control Providers window still shows the changes.
         }
 
+        _activity.Changed += OnActivity;
+        _solutions.Changed += OnSolutionsFound;
+        context.Subscriptions.Add(new Unsubscribe(() =>
+        {
+            _activity.Changed -= OnActivity;
+            _solutions.Changed -= OnSolutionsFound;
+        }));
         _window.Render();
 
         Register("tfvc.refresh", async (_, ct) =>
@@ -86,16 +105,32 @@ public sealed class TfvcPlugin : ICodalusPlugin
         Register("tfvc.compare", CompareAsync);
         Register("tfvc.exclude", (invocation, ct) => SetExcludedAsync(invocation, excluded: true, ct));
         Register("tfvc.includeExcluded", (invocation, ct) => SetExcludedAsync(invocation, excluded: false, ct));
-        Register("tfvc.showPendingChanges", async (_, ct) => await ShowWindowAsync(PendingChangesWindow.Page.Pending, ct).ConfigureAwait(false));
+        Register("tfvc.showPendingChanges", async (_, ct) => await ShowWindowAsync(TeamExplorer.Page.Pending, ct).ConfigureAwait(false));
+        Register("tfvc.showTeamExplorer", async (_, ct) => await ShowWindowAsync(TeamExplorer.Page.Home, ct).ConfigureAwait(false));
+        Register("tfvc.showSourceControlExplorer", async (invocation, ct) =>
+        {
+            if (Workspace is null)
+            {
+                await DetectAsync(force: false, report: false, ct).ConfigureAwait(false);
+            }
+
+            await _explorer.ShowAsync(invocation.Arg<string>(0) is { } path && path.StartsWith('$') ? path : null, ct).ConfigureAwait(false);
+            return _explorer.Current;
+        });
+        foreach (var action in SourceControlExplorer.Actions)
+        {
+            Register("tfvc.sce." + action, (invocation, ct) => _explorer.ActAsync(action, invocation.Arg<string[]>(2) ?? (invocation.Arg<string>(0) is { } item && item.StartsWith('$') ? [item] : []), ct));
+        }
+
         Register("tfvc.shelve", async (_, ct) =>
         {
             await RequireWorkspaceAsync(ct).ConfigureAwait(false);
-            return await ShowWindowAsync(PendingChangesWindow.Page.Shelve, ct).ConfigureAwait(false);
+            return await ShowWindowAsync(TeamExplorer.Page.Shelve, ct).ConfigureAwait(false);
         });
         Register("tfvc.findShelvesets", async (_, ct) =>
         {
             await RequireWorkspaceAsync(ct).ConfigureAwait(false);
-            await ShowWindowAsync(PendingChangesWindow.Page.Shelvesets, ct).ConfigureAwait(false);
+            await ShowWindowAsync(TeamExplorer.Page.Shelvesets, ct).ConfigureAwait(false);
             await _window.OnEventAsync(new ViewEvent("find", "click"), ct).ConfigureAwait(false);
             return null;
         });
@@ -130,7 +165,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         });
         Register("tfvc.compareShelved", async (invocation, ct) =>
         {
-            await _window.CompareShelvedAsync(_window.Expand(PendingChangesWindow.ShelvedTable, invocation.Arg<string[]>(2) ?? []), ct).ConfigureAwait(false);
+            await _window.CompareShelvedAsync(_window.Expand(TeamExplorer.ShelvedTable, invocation.Arg<string[]>(2) ?? []), ct).ConfigureAwait(false);
             return null;
         });
         context.Subscriptions.Add(context.Commands.Register("tfvc.showOutput", () => _output.Show()));
@@ -188,6 +223,15 @@ public sealed class TfvcPlugin : ICodalusPlugin
     }
 
     private void OnSolutionChanged(object? sender, EventArgs e) => Track(DetectAsync(force: false, report: false, _lifetime.Token));
+
+    /// <summary>A tf command started or ended: the busy bars.</summary>
+    private void OnActivity(object? sender, EventArgs e)
+    {
+        _window.Render();
+        _explorer.Render();
+    }
+
+    private void OnSolutionsFound(object? sender, EventArgs e) => _window.Render();
 
     private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e)
     {
@@ -263,14 +307,9 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mapping.LocalPath));
             var workspace = Workspace;
-            if (workspace is null || workspace.Tf != tf || !string.Equals(workspace.Root, root, StringComparison.Ordinal))
+            if (workspace is null || workspace.Tf != tf || !string.Equals(workspace.Root, root, StringComparison.Ordinal) || workspace.Info != info)
             {
-                Close(null);
-                workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder) { CheckOut = _checkOut };
-                workspace.Changed += (_, _) => _window.Render();
-                _registration = _context.SourceControl.RegisterProvider(TfvcWorkspace.ProviderId, $"TFVC: {info.Name}", root, workspace);
-                workspace.Publish();
-                Volatile.Write(ref _workspace, workspace);
+                workspace = Use(tf, info, root);
                 _output.AppendLine($"{root} ({mapping.ServerPath}) is in the workspace {info.Name}{(info.Collection is null ? string.Empty : " on " + info.Collection)}.");
             }
 
@@ -291,6 +330,63 @@ public sealed class TfvcPlugin : ICodalusPlugin
         }
     }
 
+    /// <summary>Makes a workspace current: the source control provider, Team Explorer's and the Source Control Explorer's.</summary>
+    private TfvcWorkspace Use(TfClient tf, TfWorkspaceInfo info, string root)
+    {
+        Close(null);
+        var workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder) { CheckOut = _checkOut };
+        workspace.Changed += (_, _) =>
+        {
+            _window.Render();
+            _explorer.Render();
+        };
+        _registration = _context.SourceControl.RegisterProvider(TfvcWorkspace.ProviderId, $"TFVC: {info.Name}", root, workspace);
+        workspace.Publish();
+        Volatile.Write(ref _workspace, workspace);
+        _explorer.OnWorkspaceChanged();
+        if (info.Collection is { } collection)
+        {
+            Track(ReadWorkspacesAsync(tf, collection, _lifetime.Token));
+        }
+
+        return workspace;
+    }
+
+    /// <summary>The user's workspaces on the collection, for the Workspace drop-downs.</summary>
+    private async Task ReadWorkspacesAsync(TfClient tf, string collection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            _workspaces = await tf.GetWorkspacesAsync(collection, cancellationToken).ConfigureAwait(false);
+            _window.Render();
+            _explorer.Render();
+        }
+        catch (TfException ex)
+        {
+            _context.Log.Info($"No workspaces to switch to: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Makes another of the user's workspaces on the collection current (or reads the current one again, after its working
+    /// folders changed). The open solution stays open; its working folder leads if it's in the workspace.
+    /// </summary>
+    private async Task SwitchWorkspaceAsync(string name, CancellationToken cancellationToken)
+    {
+        var current = Workspace;
+        var tf = current?.Tf ?? _tf ?? throw new TfvcMessage(_problem ?? "No tf command-line client was found.");
+        var collection = current?.Info.Collection ?? _connector.LastCollection ?? throw new TfvcMessage("The workspace's collection isn't known.");
+        var info = await tf.GetWorkspaceAsync(collection, name, cancellationToken).ConfigureAwait(false)
+            ?? throw new TfvcMessage($"The workspace {name} has no working folders.");
+        info = info with { Collection = info.Collection ?? collection };
+        var mapping = (_folder is { } folder ? info.Mappings.Where(m => TfvcWorkspace.IsUnder(folder, m.LocalPath)).MaxBy(m => m.LocalPath.Length) : null)
+            ?? info.Mappings.FirstOrDefault(m => Directory.Exists(m.LocalPath))
+            ?? info.Mappings[0];
+        var workspace = Use(tf, info, Path.TrimEndingDirectorySeparator(Path.GetFullPath(mapping.LocalPath)));
+        _output.AppendLine($"The workspace {info.Name} is current.");
+        await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The user's tf, looked for once (again when <c>tfvc.location</c> changes).</summary>
     private async Task<TfClient?> GetTfAsync(string? folder, CancellationToken cancellationToken)
     {
@@ -302,7 +398,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         var configured = _context.Settings.GetValue("tfvc.location", string.Empty);
         var tool = await _locator(_runner).FindAsync(configured, cancellationToken).ConfigureAwait(false);
         _looked = true;
-        _tf = tool is null ? null : new TfClient(tool, _runner, _output);
+        _tf = tool is null ? null : new TfClient(tool, _runner, _output, _activity);
         if (tool is not null)
         {
             _output.AppendLine($"Using {tool.Path}.");
@@ -348,6 +444,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         }
 
         _window.Render();
+        _explorer.Render();
     }
 
     /// <summary>
@@ -397,7 +494,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         {
             var done = await _context.Window.WithProgressAsync(
                 "Getting the latest version",
-                (_, ct) => workspace.Tf.GetLatestAsync(workspace.Root, ct),
+                (_, ct) => workspace.Tf.GetLatestAsync(workspace.Roots, ct),
                 cancellable: true,
                 cancellationToken).ConfigureAwait(false);
             Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Got the latest version."), cancellationToken: _lifetime.Token));
@@ -421,7 +518,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         var folder = await _connector.ConnectAsync(tf, Workspace?.Info.Collection, cancellationToken).ConfigureAwait(false);
         if (folder is not null)
         {
-            await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, cancellationToken).ConfigureAwait(false);
+            await _context.Commands.ExecuteAsync("workbench.view." + TeamExplorer.ViewId, cancellationToken).ConfigureAwait(false);
         }
 
         return folder;
@@ -536,11 +633,11 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
     /// <summary>
     /// The files a command is for: a path (the Source Control Providers window's menu) or a <c>file:</c> URI (the editor's
-    /// menu) first, or the Pending Changes window's row menu's arguments (its view id, a table, the rows' paths).
+    /// menu) first, or Team Explorer's row menu's arguments (its view id, a table, the rows' paths).
     /// </summary>
     private async Task<(TfvcWorkspace Workspace, List<string> Paths)> FilesArgumentAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        List<string> paths = invocation.Arg<string>(0) == PendingChangesWindow.ViewId
+        List<string> paths = invocation.Arg<string>(0) == TeamExplorer.ViewId
             ? [.. _window.Expand(invocation.Arg<string>(1) ?? string.Empty, invocation.Arg<string[]>(2) ?? []).Select(ToPath).OfType<string>()]
             : ToPath(invocation.Arg<string>(0)) is { } path ? [path] : [];
         if (paths.Count == 0)
@@ -550,7 +647,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
         var workspace = await RequireWorkspaceAsync(cancellationToken).ConfigureAwait(false);
         return paths.FirstOrDefault(p => !workspace.Contains(p)) is { } outside
-            ? throw new TfvcMessage($"{Path.GetFileName(outside)} isn't in the workspace's folder {workspace.Root}.")
+            ? throw new TfvcMessage($"{Path.GetFileName(outside)} isn't in the workspace {workspace.Info.Name}'s working folders.")
             : (workspace, paths);
     }
 
@@ -558,11 +655,11 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private Tf.TfShelveset? ShelvesetArgument(CommandInvocation invocation) =>
         (invocation.Arg<string[]>(2) ?? []).FirstOrDefault() is { } spec ? _window.ShelvesetOf(spec) : null;
 
-    /// <summary>Opens the Pending Changes window on a page.</summary>
-    private async Task<object?> ShowWindowAsync(PendingChangesWindow.Page page, CancellationToken cancellationToken)
+    /// <summary>Opens Team Explorer on a page.</summary>
+    private async Task<object?> ShowWindowAsync(TeamExplorer.Page page, CancellationToken cancellationToken)
     {
         _window.Show(page);
-        await _context.Commands.ExecuteAsync("workbench.view." + PendingChangesWindow.ViewId, cancellationToken).ConfigureAwait(false);
+        await _context.Commands.ExecuteAsync("workbench.view." + TeamExplorer.ViewId, cancellationToken).ConfigureAwait(false);
         return null;
     }
 
@@ -667,6 +764,24 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private sealed class Unsubscribe(Action action) : IDisposable
     {
         public void Dispose() => action();
+    }
+
+    /// <summary>What the windows read from the plugin.</summary>
+    private sealed class Host(TfvcPlugin plugin) : ITfvcHost
+    {
+        public TfvcWorkspace? Workspace => plugin.Workspace;
+
+        public string? Problem => plugin._problem;
+
+        public TfActivity Activity => plugin._activity;
+
+        public IReadOnlyList<string> Workspaces => plugin._workspaces;
+
+        public SolutionScanner Solutions => plugin._solutions;
+
+        public Task SwitchWorkspaceAsync(string name, CancellationToken cancellationToken) => plugin.SwitchWorkspaceAsync(name, cancellationToken);
+
+        public void Track(Task task) => plugin.Track(task);
     }
 }
 
