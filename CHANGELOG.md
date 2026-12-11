@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+Needs Codalus IDE 1.4 or later (plugin API 1.7.0).
+
+- **Team Explorer** replaces the Pending Changes window: pages under Back and Home buttons. **Home** shows the team project with tiles for Pending Changes, the Source Control Explorer, Work Items and Builds (the web portal), and Settings; the Web Portal and Task Board links; and the solutions in the workspace's working folders, to open. **Settings** has Manage Workspaces and the TFVC settings. View → Team Explorer opens it.
+- **The Source Control Explorer**, in a document tab: the collection's folders as a tree (each read when it's expanded), the selected folder's items with everyone's pending changes, whether you have the latest version and the last check-in, and the source location. Its toolbar and right-click menu: Get Latest Version, Get Specific Version…, Check Out for Edit, Check In, Undo, Compare with Latest Version, View History, Open, Map to Local Folder…, New Folder…, Add Items to Folder…, Rename…, Delete…, Cloak, Decloak and Properties…. View → Other Windows opens it.
+- **Pending Changes covers the whole workspace**: the pending changes of every working folder, not only the one the open solution is in. Check In, Shelve and Get Latest act on all of them.
+- **The Workspace drop-down** switches to another of your workspaces on the collection, without closing the solution.
+- **Busy indicators**: a bar in Team Explorer and the Source Control Explorer says what tf is doing, and the button you pressed stays disabled until it's done. Reading folders, properties, history and shelvesets no longer waits for the workspace's other tf commands.
+
 ## 0.1.0
 
 The first release that isn't a preview, the same as 0.1.0-preview.7. Needs Codalus IDE 1.3 or later (plugin API 1.6.0).

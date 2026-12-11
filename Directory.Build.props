@@ -10,4 +10,8 @@
     <!-- CS1591: the plugin's members aren't a public API; CA1515: test classes are public for xunit. -->
     <NoWarn>$(NoWarn);CS1591;CA1515</NoWarn>
   </PropertyGroup>
+  <!-- A plugin API that nuget.org doesn't have yet, packed from a Codalus IDE checkout by eng/ide-packages.sh. -->
+  <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory).ide-packages')">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(MSBuildThisFileDirectory).ide-packages</RestoreAdditionalProjectSources>
+  </PropertyGroup>
 </Project>

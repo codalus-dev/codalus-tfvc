@@ -1,11 +1,11 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "TFVC",
   "publisher": "codalus",
-  "description": "TFVC (Team Foundation Version Control): pending changes, check in, check out, undo, get latest and compare, through your own tf command-line client.",
+  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve and compare, through your own tf command-line client.",
   "engines": {
-    "codalus": "^1.6.0"
+    "codalus": "^1.7.0"
   },
   "entry": {
     "runtime": "dotnet",
@@ -26,6 +26,16 @@
       {
         "id": "tfvc.manageWorkspaces",
         "title": "Manage Workspaces…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.showTeamExplorer",
+        "title": "Team Explorer",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.showSourceControlExplorer",
+        "title": "Source Control Explorer",
         "category": "TFVC"
       },
       {
@@ -112,6 +122,86 @@
         "id": "tfvc.compareShelved",
         "title": "Compare with Unmodified",
         "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.open",
+        "title": "Open",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.getLatest",
+        "title": "Get Latest Version",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.getSpecificVersion",
+        "title": "Get Specific Version…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.checkOut",
+        "title": "Check Out for Edit",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.checkIn",
+        "title": "Check In Pending Changes…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.undo",
+        "title": "Undo Pending Changes…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.compare",
+        "title": "Compare with Latest Version",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.history",
+        "title": "View History",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.map",
+        "title": "Map to Local Folder…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.rename",
+        "title": "Rename…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.delete",
+        "title": "Delete…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.cloak",
+        "title": "Cloak",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.decloak",
+        "title": "Decloak",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.properties",
+        "title": "Properties…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.newFolder",
+        "title": "New Folder…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.addItems",
+        "title": "Add Items to Folder…",
+        "category": "TFVC"
       }
     ],
     "menus": {
@@ -158,6 +248,70 @@
         },
         {
           "command": "tfvc.compareShelved",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.open",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.getLatest",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.getSpecificVersion",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.checkOut",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.checkIn",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.undo",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.compare",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.history",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.map",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.rename",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.delete",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.cloak",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.decloak",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.properties",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.newFolder",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.addItems",
           "when": "false"
         }
       ],
@@ -239,68 +393,166 @@
         {
           "command": "tfvc.compare",
           "group": "1_compare",
-          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
+          "when": "view == tfvc.teamExplorer && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
         },
         {
           "command": "tfvc.exclude",
           "group": "2_changes",
           "order": 1,
-          "when": "view == tfvc.pendingChanges && viewTable == included"
+          "when": "view == tfvc.teamExplorer && viewTable == included"
         },
         {
           "command": "tfvc.includeExcluded",
           "group": "2_changes",
           "order": 1,
-          "when": "view == tfvc.pendingChanges && viewTable == excluded"
+          "when": "view == tfvc.teamExplorer && viewTable == excluded"
         },
         {
           "command": "tfvc.include",
           "group": "2_changes",
           "order": 2,
-          "when": "view == tfvc.pendingChanges && viewTable == detected"
+          "when": "view == tfvc.teamExplorer && viewTable == detected"
         },
         {
           "command": "tfvc.undo",
           "group": "2_changes",
           "order": 3,
-          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded)"
+          "when": "view == tfvc.teamExplorer && (viewTable == included || viewTable == excluded)"
         },
         {
           "command": "tfvc.history",
           "group": "3_history",
-          "when": "view == tfvc.pendingChanges && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
+          "when": "view == tfvc.teamExplorer && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
         },
         {
           "command": "tfvc.openShelveset",
           "group": "1_open",
-          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+          "when": "view == tfvc.teamExplorer && viewTable == shelvesets"
         },
         {
           "command": "tfvc.unshelve",
           "group": "2_shelveset",
           "order": 1,
-          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+          "when": "view == tfvc.teamExplorer && viewTable == shelvesets"
         },
         {
           "command": "tfvc.deleteShelveset",
           "group": "2_shelveset",
           "order": 2,
-          "when": "view == tfvc.pendingChanges && viewTable == shelvesets"
+          "when": "view == tfvc.teamExplorer && viewTable == shelvesets"
         },
         {
           "command": "tfvc.compareShelved",
           "group": "1_compare",
-          "when": "view == tfvc.pendingChanges && viewTable == shelved && viewRowContext != folder"
+          "when": "view == tfvc.teamExplorer && viewTable == shelved && viewRowContext != folder"
+        },
+        {
+          "command": "tfvc.sce.open",
+          "group": "1_open",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items && viewRowContext == file"
+        },
+        {
+          "command": "tfvc.sce.getLatest",
+          "group": "2_get",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.getSpecificVersion",
+          "group": "2_get",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.checkOut",
+          "group": "3_changes",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.checkIn",
+          "group": "3_changes",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.undo",
+          "group": "3_changes",
+          "order": 3,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.compare",
+          "group": "4_compare",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items && viewRowContext == file"
+        },
+        {
+          "command": "tfvc.sce.history",
+          "group": "4_compare",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.map",
+          "group": "5_workspace",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items && viewRowContext == folder"
+        },
+        {
+          "command": "tfvc.sce.cloak",
+          "group": "5_workspace",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items && viewRowContext == folder"
+        },
+        {
+          "command": "tfvc.sce.decloak",
+          "group": "5_workspace",
+          "order": 3,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items && viewRowContext == folder"
+        },
+        {
+          "command": "tfvc.sce.rename",
+          "group": "6_edit",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.delete",
+          "group": "6_edit",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.properties",
+          "group": "9_properties",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        }
+      ],
+      "menuBar/view": [
+        {
+          "command": "tfvc.showTeamExplorer",
+          "group": "2-windows",
+          "order": 30
+        }
+      ],
+      "menuBar/view/otherWindows": [
+        {
+          "command": "tfvc.showSourceControlExplorer",
+          "group": "source-control",
+          "order": 10
         }
       ]
     },
     "toolWindows": [
       {
-        "id": "tfvc.pendingChanges",
-        "title": "Pending Changes",
+        "id": "tfvc.teamExplorer",
+        "title": "Team Explorer",
         "location": "right",
         "kind": "view",
-        "icon": "branch"
+        "icon": "repository"
       }
     ],
     "settings": {

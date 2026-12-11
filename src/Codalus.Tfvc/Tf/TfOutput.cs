@@ -11,7 +11,11 @@ internal sealed record TfMapping(string ServerPath, string LocalPath);
 /// <param name="Name">The workspace's name.</param>
 /// <param name="Collection">The collection's (server's) URL, when tf says.</param>
 /// <param name="Mappings">Its working folders, cloaked ones left out.</param>
-internal sealed record TfWorkspaceInfo(string Name, string? Collection, IReadOnlyList<TfMapping> Mappings);
+internal sealed record TfWorkspaceInfo(string Name, string? Collection, IReadOnlyList<TfMapping> Mappings)
+{
+    /// <summary>The server folders the workspace cloaks (leaves out).</summary>
+    public IReadOnlyList<string> Cloaked { get; init; } = [];
+}
 
 /// <summary>A workspace in <c>tf workspaces -format:brief</c>'s table.</summary>
 internal sealed record TfWorkspaceRow(string Name, string Owner, string Computer, string Comment);
@@ -25,7 +29,9 @@ internal sealed record TfWorkingFolder(string ServerPath, string LocalPath, bool
 /// <param name="ChangeTypes">tf's change types, lower case: <c>edit</c>, <c>add</c>, <c>delete</c>, <c>rename</c>…</param>
 /// <param name="SourceServerPath">A renamed file's old server path.</param>
 /// <param name="Version">The changeset the change is based on (none for a new file): a shelved file's compare reads it.</param>
-internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyList<string> ChangeTypes, string? SourceServerPath = null, int? Version = null)
+/// <param name="Owner">Whose change it is, when tf says (<c>tf status -user:*</c>): the Source Control Explorer's User.</param>
+/// <param name="Workspace">The workspace it's in, when tf says.</param>
+internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyList<string> ChangeTypes, string? SourceServerPath = null, int? Version = null, string? Owner = null, string? Workspace = null)
 {
     /// <summary>Whether the repository has no version of it yet (an add, a branch, an undelete).</summary>
     public bool IsNew => ChangeTypes.Any(t => t is "add" or "branch" or "undelete");
@@ -42,6 +48,49 @@ internal sealed record TfChange(string LocalPath, string? ServerPath, IReadOnlyL
     /// <summary>The hover text: the change types, and where a renamed file came from.</summary>
     public string Tooltip =>
         string.Join(", ", ChangeTypes) + (SourceServerPath is null ? string.Empty : $" (from {SourceServerPath})");
+}
+
+/// <summary>An item of a server folder, from <c>tf dir</c>: a file, or a folder.</summary>
+internal sealed record TfItem(string ServerPath, bool IsFolder)
+{
+    public string Name => ServerPath.TrimEnd('/') is var path && path.LastIndexOf('/') is >= 0 and var slash ? path[(slash + 1)..] : ServerPath;
+}
+
+/// <summary>
+/// An item's properties, from <c>tf properties</c>: what the workspace has (its local path and the changeset it got) and
+/// what the server has (the latest changeset, when it was checked in, its lock).
+/// </summary>
+internal sealed record TfProperties(string ServerPath, bool IsFolder)
+{
+    /// <summary>Where the workspace has it; null when it isn't mapped.</summary>
+    public string? LocalPath { get; init; }
+
+    /// <summary>The changeset the workspace has (0 or null: not downloaded).</summary>
+    public int? LocalChangeset { get; init; }
+
+    /// <summary>The latest changeset on the server.</summary>
+    public int? ServerChangeset { get; init; }
+
+    /// <summary>The workspace's pending change on it, as tf names it (<c>none</c> for none).</summary>
+    public string? Change { get; init; }
+
+    /// <summary>When its latest version was checked in, as tf wrote it.</summary>
+    public string? LastModified { get; init; }
+
+    public string? Lock { get; init; }
+
+    public string? LockOwner { get; init; }
+
+    public long? Size { get; init; }
+
+    /// <summary>A file's encoding (<c>utf-8</c>, <c>binary</c>…).</summary>
+    public string? FileType { get; init; }
+
+    /// <summary>The classic IDE's Latest column: whether the workspace has the latest version.</summary>
+    public string Latest =>
+        LocalChangeset is null or 0 ? "Not downloaded"
+        : ServerChangeset is not { } server || LocalChangeset >= server ? "Yes"
+        : "No";
 }
 
 /// <summary>A shelveset: its name and owner (<c>name;owner</c> names it to tf) and its comment.</summary>
@@ -72,6 +121,7 @@ internal static partial class TfOutput
         string? name = null;
         string? collection = null;
         var mappings = new List<TfMapping>();
+        var cloaked = new List<string>();
         foreach (var line in Lines(text))
         {
             if (WorkspaceLine().Match(line) is { Success: true } workspace)
@@ -86,9 +136,13 @@ internal static partial class TfOutput
             {
                 mappings.Add(new TfMapping(mapping.Groups["server"].Value.TrimEnd(), local));
             }
+            else if (MappingLine().Match(line) is { Success: true } cloak && cloak.Groups["cloaked"].Success)
+            {
+                cloaked.Add(cloak.Groups["server"].Value.TrimEnd());
+            }
         }
 
-        return name is null || mappings.Count == 0 ? null : new TfWorkspaceInfo(name, collection, mappings);
+        return name is null || mappings.Count == 0 ? null : new TfWorkspaceInfo(name, collection, mappings) { Cloaked = cloaked };
     }
 
     /// <summary>Every working folder <c>tf workfold</c> lists, cloaked ones too, in its order.</summary>
@@ -123,13 +177,13 @@ internal static partial class TfOutput
                 var path = MachinePrefix().Replace(local, string.Empty).Trim();
                 if (path.Length > 0 || server is not null)
                 {
-                    target.Add(new TfChange(path, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version));
+                    target.Add(new TfChange(path, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version, Text(fields, "User"), Text(fields, "Workspace")));
                 }
             }
             else if (fields is not null && server is not null)
             {
                 // A shelveset's change has no local item: its server path says where it goes.
-                target.Add(new TfChange(string.Empty, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version));
+                target.Add(new TfChange(string.Empty, server, ChangeTypes(fields.GetValueOrDefault("Change")), fields.GetValueOrDefault("Source item"), version, Text(fields, "User"), Text(fields, "Workspace")));
             }
 
             server = null;
@@ -195,7 +249,9 @@ internal static partial class TfOutput
                     (string?)c.Attribute("server-item"),
                     ChangeTypes((string?)c.Attribute("change-type")),
                     (string?)c.Attribute("source-item") is { Length: > 0 } source ? source : null,
-                    int.TryParse((string?)c.Attribute("version"), System.Globalization.CultureInfo.InvariantCulture, out var version) && version > 0 ? version : null)),
+                    int.TryParse((string?)c.Attribute("version"), System.Globalization.CultureInfo.InvariantCulture, out var version) && version > 0 ? version : null,
+                    (string?)c.Attribute("owner") is { Length: > 0 } owner ? owner : null,
+                    (string?)c.Attribute("workspace") is { Length: > 0 } workspace ? workspace : null)),
         ];
 
         var root = document.Root;
@@ -263,6 +319,105 @@ internal static partial class TfOutput
             .Select(l => l[1..]),
     ];
 
+    /// <summary>
+    /// <c>tf dir $/path</c>: a <c>$/path:</c> line, then <c>$name</c> per folder and <c>name</c> per file, then
+    /// <c>N item(s)</c>. With several paths, each has its <c>$/path:</c> line.
+    /// </summary>
+    public static IReadOnlyList<TfItem> ParseDirItems(string text)
+    {
+        var items = new List<TfItem>();
+        string? folder = null;
+        foreach (var raw in Lines(text))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || ItemCount().IsMatch(line))
+            {
+                continue;
+            }
+
+            if (line.StartsWith("$/", StringComparison.Ordinal) && line.EndsWith(':'))
+            {
+                folder = line[..^1].TrimEnd('/');
+            }
+            else if (folder is not null)
+            {
+                var isFolder = line.StartsWith('$');
+                var name = isFolder ? line[1..] : line;
+                items.Add(new TfItem(folder + "/" + name, isFolder));
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// <c>tf properties</c>: per item, a <c>Local information:</c> block (its local path, the changeset the workspace has,
+    /// its pending change) and a <c>Server information:</c> block (the latest changeset, the lock, when it was last checked
+    /// in, its type and size), each line <c>  Label: value</c>. An item the workspace doesn't have has no local block, or
+    /// one without a local path.
+    /// </summary>
+    public static IReadOnlyList<TfProperties> ParseProperties(string text)
+    {
+        var items = new List<TfProperties>();
+        Dictionary<string, string>? local = null;
+        Dictionary<string, string>? server = null;
+        Dictionary<string, string>? current = null;
+
+        void Flush()
+        {
+            if ((server ?? local) is { } fields && Text(fields, "Server path") is { } path)
+            {
+                var type = Text(server ?? local!, "Type") ?? Text(local ?? server!, "Type");
+                items.Add(new TfProperties(path.TrimEnd(), string.Equals(type, "folder", StringComparison.OrdinalIgnoreCase))
+                {
+                    LocalPath = local is null ? null : Text(local, "Local path"),
+                    LocalChangeset = local is null ? null : Number(Text(local, "Changeset")),
+                    Change = local is null ? null : Text(local, "Change"),
+                    ServerChangeset = server is null ? null : Number(Text(server, "Changeset")),
+                    LastModified = server is null ? null : Text(server, "Last modified"),
+                    Lock = server is null ? null : Text(server, "Lock"),
+                    LockOwner = server is null ? null : Text(server, "Lock owner"),
+                    Size = server is not null && long.TryParse(Text(server, "Size"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var size) ? size : null,
+                    FileType = server is null ? null : Text(server, "File type"),
+                });
+            }
+
+            local = server = current = null;
+        }
+
+        foreach (var line in Lines(text))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith("Local information", StringComparison.OrdinalIgnoreCase))
+            {
+                Flush();
+                current = local = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+            else if (trimmed.StartsWith("Server information", StringComparison.OrdinalIgnoreCase))
+            {
+                if (server is not null)
+                {
+                    Flush(); // an item with no local block follows one that had both
+                }
+
+                current = server = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
+            else if (current is not null && Field().Match(line) is { Success: true } field)
+            {
+                current[field.Groups["label"].Value.Trim()] = field.Groups["value"].Value.Trim();
+            }
+        }
+
+        Flush();
+        return items;
+    }
+
+    private static string? Text(Dictionary<string, string> fields, string label) =>
+        fields.TryGetValue(label, out var value) && value.Length > 0 ? value : null;
+
+    private static int? Number(string? text) =>
+        int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+
     /// <summary>The first line worth showing of a failed tf's error (or output).</summary>
     public static string FirstLine(string error, string output) =>
         Lines(error).Concat(Lines(output)).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
@@ -295,4 +450,7 @@ internal static partial class TfOutput
 
     [GeneratedRegex(@";[CX]\d+$")]
     private static partial Regex VersionSuffix();
+
+    [GeneratedRegex(@"^\d+ item\(s\)$")]
+    private static partial Regex ItemCount();
 }
