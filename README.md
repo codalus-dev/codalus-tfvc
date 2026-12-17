@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-It needs Codalus IDE 1.4 or later (plugin API 1.7.0). Install it from the Plugin Gallery.
+It needs Codalus IDE 1.4 or later (plugin API 1.7.0); until 1.4 is released, a [nightly build](https://github.com/codalus-dev/codalus-ide/releases) has it. Install it from the Plugin Gallery (its previews with **Include prerelease**).
 
 ## What it does
 
@@ -101,7 +101,7 @@ dotnet pack src/Codalus.Tfvc -c Release -o artifacts
 
 The tests run the plugin in memory (`Codalus.Plugins.Testing`) with a stand-in for tf: they never reach a server or need a real tf. tf's output formats are in `tests/Codalus.Tfvc.Tests/Recorded/`; when a real tf writes something they don't cover, add its output there with a test. Its `README.md` lists the files that are stand-ins until a real tf records them (`eng/record-tf.ps1` for `tf.exe`, `eng/record-tf.sh` for Team Explorer Everywhere).
 
-Until Codalus IDE publishes the plugin API a change needs, `eng/ide-packages.sh <codalus-ide checkout>` packs it into `.ide-packages/`, which the build uses when the folder is there.
+Until Codalus IDE publishes the plugin API a change needs, `eng/ide-packages.sh <codalus-ide checkout>` packs it into `.ide-packages/`, which the build uses when the folder is there. CI and the release do the same with the Codalus IDE tag in `eng/ide-ref.txt` (a nightly): delete that file once nuget.org has the API.
 
 To try it in Codalus IDE: `codalus --plugin-dir src/Codalus.Tfvc/bin/Debug/net10.0`, or open `Codalus.Tfvc.slnx` and use **Debug → Run Plugin in Development Instance**.
 

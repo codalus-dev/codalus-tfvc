@@ -6,3 +6,4 @@ artifacts/
 *.user
 TestResults/
 .ide-packages/
+.ide/

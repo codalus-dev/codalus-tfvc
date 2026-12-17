@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/ide-packages
       - name: Build
         run: dotnet build Codalus.Tfvc.slnx -c Release
       - name: Test

@@ -66,6 +66,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/ide-packages
       - name: Pack
         run: dotnet pack src/Codalus.Tfvc -c Release -o artifacts
       - name: GitHub release and its tag, on the merged commit
