@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# A stand-in for Team Explorer Everywhere's tf, for a QA pass in the real IDE where no tf or server is at hand (skill
+# `qa`, .claude/skills/qa/): set tfvc.location to this file. It answers what the plugin reads from the output a real tf
+# wrote (tests/Codalus.Tfvc.Tests/Recorded), with the recorded workspace's folder replaced by the folder the plugin
+# asks about, so whatever folder the IDE opened is the workspace contoso-mac, mapped to $/Contoso/Main, with three
+# pending changes and two detected ones:
+#
+#   tf workspaces …           workspaces-clc.txt
+#   tf workfold <folder>      workfold-clc.txt, the folder mapped to $/Contoso/Main
+#   tf status <folder> …      status-xml.txt, the changes under that folder
+#
+# Every other command fails, as tf does, with a message that says it isn't recorded: a check-in, a shelve or a get
+# shows the plugin's error state, never a success it didn't earn. What a command really does needs a real tf (the
+# skill says where). Linux and macOS: Windows runs tf.cmd, and a tf.cmd stand-in isn't here yet.
+set -euo pipefail
+
+recorded="$(cd "$(dirname "$0")/../../tests/Codalus.Tfvc.Tests/Recorded" && pwd)"
+# The workspace's folder as the recordings have it.
+recorded_root="/Users/jane/src/Contoso/Main"
+
+# The first argument that is a folder, without a trailing slash: the folder the plugin asks about.
+folder=""
+for arg in "${@:2}"; do
+  if [ -d "$arg" ]; then folder="${arg%/}"; break; fi
+done
+
+replay() {
+  if [ -n "$folder" ]; then
+    # Literal text, not a pattern: a folder's name can hold sed's special characters.
+    RECORDED_ROOT="$recorded_root" FOLDER="$folder" awk '{
+      out = ""; line = $0; n = length(ENVIRON["RECORDED_ROOT"])
+      while ((i = index(line, ENVIRON["RECORDED_ROOT"])) > 0) { out = out substr(line, 1, i - 1) ENVIRON["FOLDER"]; line = substr(line, i + n) }
+      print out line
+    }' "$recorded/$1"
+  else
+    cat "$recorded/$1"
+  fi
+}
+
+case "${1:-}" in
+  workspaces) replay workspaces-clc.txt ;;
+  workfold)
+    if [ "$#" -eq 2 ] && [ -n "$folder" ]; then replay workfold-clc.txt; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf workfold <folder>' is)" >&2
+      exit 100
+    fi ;;
+  status)
+    if [ -n "$folder" ]; then replay status-xml.txt; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf status <folder> …' is)" >&2
+      exit 100
+    fi ;;
+  *)
+    echo "stand-in tf: 'tf $*' isn't recorded; it needs a real tf" >&2
+    exit 100 ;;
+esac
