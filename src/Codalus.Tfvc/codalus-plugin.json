@@ -31,7 +31,8 @@
       {
         "id": "tfvc.showTeamExplorer",
         "title": "Team Explorer",
-        "category": "TFVC"
+        "category": "TFVC",
+        "icon": "repository"
       },
       {
         "id": "tfvc.showSourceControlExplorer",

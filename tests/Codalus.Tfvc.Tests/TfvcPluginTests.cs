@@ -466,6 +466,12 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         var teamExplorer = Assert.Single(bindings, b => b.GetProperty("command").GetString() == "tfvc.showTeamExplorer");
         Assert.Equal("primary+\\ primary+m", teamExplorer.GetProperty("key").GetString());
         Assert.All(bindings, b => Assert.Contains(b.GetProperty("command").GetString(), declared));
+
+        // View → Team Explorer has the window's icon, as the View menu's other entries have theirs (QA; plugin API 1.7.0,
+        // codalus-dev/codalus-ide#810).
+        var window = Assert.Single(root.GetProperty("contributes").GetProperty("toolWindows").EnumerateArray(), w => w.GetProperty("id").GetString() == "tfvc.teamExplorer");
+        var command = Assert.Single(root.GetProperty("contributes").GetProperty("commands").EnumerateArray(), c => c.GetProperty("id").GetString() == "tfvc.showTeamExplorer");
+        Assert.Equal(window.GetProperty("icon").GetString(), command.TryGetProperty("icon", out var icon) ? icon.GetString() : null);
     }
 
     public async ValueTask DisposeAsync()
