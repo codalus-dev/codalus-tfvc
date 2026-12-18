@@ -460,6 +460,12 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
         Assert.Equal("^1.7.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+
+        // Team Explorer opens with the classic IDE's Ctrl+\, Ctrl+M (QA: it had no shortcut), a command it declares.
+        var bindings = root.GetProperty("contributes").GetProperty("keybindings").EnumerateArray().ToList();
+        var teamExplorer = Assert.Single(bindings, b => b.GetProperty("command").GetString() == "tfvc.showTeamExplorer");
+        Assert.Equal("primary+\\ primary+m", teamExplorer.GetProperty("key").GetString());
+        Assert.All(bindings, b => Assert.Contains(b.GetProperty("command").GetString(), declared));
     }
 
     public async ValueTask DisposeAsync()

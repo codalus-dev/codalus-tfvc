@@ -787,6 +787,11 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
         public Task SwitchWorkspaceAsync(string name, CancellationToken cancellationToken) => plugin.SwitchWorkspaceAsync(name, cancellationToken);
 
+        public Task<bool> SignInAsync(CancellationToken cancellationToken) =>
+            plugin._tf is { } tf && plugin.SignInCollection is { } collection
+                ? plugin._signIn.SignInAsync(tf, collection, "Sign In to TFVC", string.Empty, cancellationToken, ask: false)
+                : Task.FromResult(false);
+
         public void Track(Task task) => plugin.Track(task);
     }
 }

@@ -5,6 +5,8 @@
     <IsTestProject>true</IsTestProject>
     <!-- CA1707: test names read as sentences; CA2007: xunit tests keep their context; CA1861: arguments read as data. -->
     <NoWarn>$(NoWarn);CA1707;CA2007;CA1861</NoWarn>
+    <!-- As the IDE runs plugins (Codalus.Plugins.Host): a culture other than the invariant one can't be looked up. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Codalus.Plugins.Testing" Version="1.7.0" />

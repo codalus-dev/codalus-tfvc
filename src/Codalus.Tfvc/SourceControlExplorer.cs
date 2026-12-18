@@ -38,6 +38,9 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
     private readonly Dictionary<string, IReadOnlyDictionary<string, TfProperties>> _properties = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ILookup<string, TfChange>> _changes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _errors = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The folders whose read failed because tf isn't signed in: their error offers the sign-in.</summary>
+    private readonly HashSet<string> _signIn = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase) { Root };
     private readonly HashSet<string> _running = new(StringComparer.Ordinal);
     private string? _current;
@@ -142,6 +145,13 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
                 break;
             case ("refresh", "click"):
                 await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case ("signIn", "click"):
+                if (await host.SignInAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                }
+
                 break;
             case ("connect", "click"):
                 await context.Commands.ExecuteAsync("tfvc.connect", cancellationToken).ConfigureAwait(false);
@@ -266,6 +276,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             _properties.Clear();
             _changes.Clear();
             _errors.Clear();
+            _signIn.Clear();
         }
 
         if (Workspace is { } workspace)
@@ -320,6 +331,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             {
                 _items[folder] = items;
                 _errors.Remove(folder);
+                _signIn.Remove(folder);
             }
         }
         catch (TfException ex)
@@ -327,6 +339,14 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             lock (_lock)
             {
                 _errors[folder] = ex.Message;
+                if (ex.SignIn)
+                {
+                    _signIn.Add(folder);
+                }
+                else
+                {
+                    _signIn.Remove(folder);
+                }
             }
         }
 
@@ -434,6 +454,13 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             Expanded = _expanded.Contains(path),
             Context = "folder",
         };
+        if (_errors.ContainsKey(path))
+        {
+            // Not a lazy item that says Loading… for ever: selecting this shows the folder and tf's error, and Refresh
+            // reads it again.
+            return item with { Children = [ViewNode.TreeItem(path + "\nerror", "Couldn't read this folder") with { Icon = "error" }] };
+        }
+
         if (!_items.TryGetValue(path, out var items))
         {
             return item with { HasChildren = true };
@@ -441,6 +468,16 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
 
         return item with { Children = [.. items.Where(i => i.IsFolder).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Select(i => Folder(i.ServerPath))] };
     }
+
+    /// <summary>
+    /// tf's date (English: tf.exe runs in English, "Friday, November 27, 2026 11:40:05 AM") as a short date and time in the
+    /// user's format, as the classic IDE shows it; tf's text when it isn't one. The invariant culture reads it: it has the
+    /// English names, and the IDE runs plugins in globalization-invariant mode, where no other culture can be looked up.
+    /// </summary>
+    internal static string ShortDate(string? text) =>
+        text is null ? string.Empty
+        : DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var date) ? date.ToString("g", CultureInfo.CurrentCulture)
+        : text;
 
     /// <summary>The right pane: the folder's local path over its items.</summary>
     private ViewNode Items(TfvcWorkspace workspace, string? folder)
@@ -459,7 +496,9 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             : ViewNode.Link("openLocal", local));
         if (_errors.TryGetValue(folder, out var error))
         {
-            return ViewNode.Stack(header, ViewNode.Label(error, "error"));
+            return _signIn.Contains(folder)
+                ? ViewNode.Stack(header, ViewNode.Label(error, "error"), ViewNode.Link("signIn", TfSignIn.SignInInTerminal))
+                : ViewNode.Stack(header, ViewNode.Label(error, "error"));
         }
 
         if (!_items.TryGetValue(folder, out var items))
@@ -491,7 +530,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
                 string.Join(", ", kinds),
                 users.Count switch { 0 => string.Empty, 1 => users[0], _ => $"{users[0]} (+{users.Count - 1})" },
                 cloaked ? "Cloaked" : property?.Latest ?? (mine is { IsNew: true } ? "Yes" : string.Empty),
-                property?.LastModified ?? string.Empty,
+                ShortDate(property?.LastModified),
             ]);
         }
 
@@ -502,7 +541,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             RowIds = _rows,
             RowContexts = [.. all.Select(i => i.IsFolder ? "folder" : "file")],
             RowIcons = [.. all.Select(i => (i.IsFolder ? "folder:" : "file:") + i.Name)],
-            ColumnWidths = [0, 110, 120, 100, 160],
+            ColumnWidths = [0, 110, 120, 120, 160],
             MultiSelect = true,
             Fill = true,
             Value = string.Join(',', selected),

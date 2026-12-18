@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security;
 using Codalus.Plugins;
 using Codalus.Plugins.Testing;
@@ -48,7 +49,8 @@ public sealed partial class TfvcPluginTests
         Assert.Equal(["folder", "folder", "file", "file", "file"], items.RowContexts);
         Assert.Equal("file:Contoso.slnx", items.RowIcons![3]);
         Assert.Equal(["Name", "Pending Change", "User", "Latest", "Last Check-in"], items.Columns);
-        Assert.Equal(["Contoso.slnx", "edit", "john", "Not downloaded", "Friday, November 27, 2026 11:40:05 AM"], items.Rows![3]);
+        // The last check-in as a short date and time in the user's format (QA: tf's long date was cut off).
+        Assert.Equal(["Contoso.slnx", "edit", "john", "Not downloaded", new DateTime(2026, 11, 27, 11, 40, 5).ToString("g", CultureInfo.CurrentCulture)], items.Rows![3]);
         Assert.Equal("No", items.Rows![4][3]);
         Assert.Equal("Yes", items.Rows![2][3]);
         Assert.Equal(Root, _context.Window.FindElement(Explorer, "openLocal")!.Text);
@@ -66,6 +68,59 @@ public sealed partial class TfvcPluginTests
         await _context.Window.RaiseViewEventAsync(Explorer, new ViewEvent(SourceControlExplorer.FoldersTree, "select", "$/Contoso/Main/build"), Ct);
         Assert.Equal("$/Contoso/Main/build", _context.Window.FindElement(Explorer, "location")!.Value);
         Assert.Contains("This folder is empty.", Texts(Explorer).Split('\n'));
+    }
+
+    [Fact]
+    public void A_check_in_date_tf_writes_otherwise_is_shown_as_tf_wrote_it()
+    {
+        Assert.Equal("2026-11-27 (build server time)", SourceControlExplorer.ShortDate("2026-11-27 (build server time)"));
+        Assert.Equal(string.Empty, SourceControlExplorer.ShortDate(null));
+    }
+
+    [Fact]
+    public async Task A_folder_tf_cant_read_says_so_in_the_tree_instead_of_loading_for_ever()
+    {
+        // QA in the IDE: the tree's root stayed on "Loading…" after tf refused to list it.
+        _tf.Answer = request => request.Arguments is ["dir", "$/", ..] ? FakeTf.Failed(100, "TF14019: The item $/ could not be found.") : ExplorerAnswer(request);
+        await StartAsync();
+
+        await _context.Commands.ExecuteAsync<string>("tfvc.showSourceControlExplorer");
+        await _plugin!.WhenIdleAsync();
+
+        var root = Assert.Single(_context.Window.FindElement(Explorer, SourceControlExplorer.FoldersTree)!.Children!);
+        Assert.False(root.HasChildren);
+        var error = Assert.Single(root.Children!);
+        Assert.Equal("Couldn't read this folder", error.Text);
+
+        // Selecting it shows the folder, with tf's error; Refresh reads it again.
+        await _context.Window.RaiseViewEventAsync(Explorer, new ViewEvent(SourceControlExplorer.FoldersTree, "select", error.Id), Ct);
+        Assert.Equal("$/", _context.Window.FindElement(Explorer, "location")!.Value);
+        Assert.Contains("Reading $/ failed: TF14019: The item $/ could not be found.", Texts(Explorer).Split('\n'));
+        Assert.Null(_context.Window.FindElement(Explorer, "signIn"));
+        _tf.Answer = ExplorerAnswer;
+        await _context.Window.ClickAsync(Explorer, "refresh");
+        await _plugin!.WhenIdleAsync();
+        root = Assert.Single(_context.Window.FindElement(Explorer, SourceControlExplorer.FoldersTree)!.Children!);
+        Assert.Equal(["$/Contoso", "$/Fabrikam"], root.Children!.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task A_folder_that_needs_tf_signed_in_offers_the_sign_in_and_reads_again()
+    {
+        // QA in the IDE: the explorer said tf wasn't signed in and left the user there, where Pending Changes offers it.
+        _tf.Answer = request => request.Arguments is ["dir", ..] ? FakeTf.Failed(100, "TF30063: You are not authorized to access https://dev.azure.com/contoso/.") : ExplorerAnswer(request);
+        await StartAsync();
+        await _context.Commands.ExecuteAsync<string>("tfvc.showSourceControlExplorer");
+        await _plugin!.WhenIdleAsync();
+        Assert.Contains("Reading $/Contoso/Main failed: tf isn't signed in to the server.", Texts(Explorer).Split('\n'));
+
+        _tf.Answer = ExplorerAnswer;
+        await _context.Window.ClickAsync(Explorer, "signIn");
+        await _plugin!.WhenIdleAsync();
+
+        Assert.Single(_terminals.Opened);
+        Assert.Null(_context.Window.FindElement(Explorer, "signIn"));
+        Assert.Equal(5, _context.Window.FindElement(Explorer, SourceControlExplorer.ItemsTable)!.RowIds!.Count);
     }
 
     [Fact]

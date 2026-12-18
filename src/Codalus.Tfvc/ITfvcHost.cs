@@ -23,6 +23,9 @@ internal interface ITfvcHost
     /// <summary>Makes another of the user's workspaces current, for Team Explorer and the Source Control Explorer.</summary>
     Task SwitchWorkspaceAsync(string name, CancellationToken cancellationToken);
 
+    /// <summary>tf's sign-in to the current collection in a terminal, the user having chosen it; true when it finished well.</summary>
+    Task<bool> SignInAsync(CancellationToken cancellationToken);
+
     /// <summary>Keeps track of work started in the background, whose failure goes to the log.</summary>
     void Track(Task task);
 }
