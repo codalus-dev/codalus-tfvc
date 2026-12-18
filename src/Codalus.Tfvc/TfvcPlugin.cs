@@ -72,8 +72,8 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _explorer = new SourceControlExplorer(context, host, _output);
         try
         {
-            context.Subscriptions.Add(context.Window.OnViewEvent(TeamExplorer.ViewId, _window.OnEventAsync));
-            context.Subscriptions.Add(context.Window.OnViewEvent(SourceControlExplorer.ViewId, _explorer.OnEventAsync));
+            context.Subscriptions.Add(context.Window.OnViewEvent(TeamExplorer.ViewId, (e, ct) => GuardAsync<object?>(async ct => { await _window.OnEventAsync(e, ct).ConfigureAwait(false); return null; }, ct)));
+            context.Subscriptions.Add(context.Window.OnViewEvent(SourceControlExplorer.ViewId, (e, ct) => GuardAsync<object?>(async ct => { await _explorer.OnEventAsync(e, ct).ConfigureAwait(false); return null; }, ct)));
         }
         catch (NotSupportedException)
         {
@@ -683,34 +683,40 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
     /// <summary>Registers a command whose failures the user sees as a notification, not as an error of the IDE.</summary>
     private void Register(string id, Func<CommandInvocation, CancellationToken, Task<object?>> handler) =>
-        _context.Subscriptions.Add(_context.Commands.Register(id, async (invocation, ct) =>
+        _context.Subscriptions.Add(_context.Commands.Register(id, (invocation, ct) => GuardAsync(ct => handler(invocation, ct), ct)));
+
+    /// <summary>
+    /// Runs what the user asked for (a command, a click in Team Explorer or the Source Control Explorer) and shows its failure: a message
+    /// as a warning, a sign-in tf needs in a terminal and then once more, any other tf failure with its output.
+    /// </summary>
+    private async Task<T?> GuardAsync<T>(Func<CancellationToken, Task<T?>> handler, CancellationToken ct)
+    {
+        for (var signedIn = false; ; signedIn = true)
         {
-            for (var signedIn = false; ; signedIn = true)
+            try
             {
-                try
+                return await handler(ct).ConfigureAwait(false);
+            }
+            catch (TfvcMessage ex)
+            {
+                Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: _lifetime.Token));
+                return default;
+            }
+            catch (TfException ex) when (ex.SignIn && !signedIn && _tf is { } tf && SignInCollection is { } collection)
+            {
+                // tf's sign-in in a terminal, then the command once more.
+                if (!await _signIn.SignInAsync(tf, collection, "Sign In to TFVC", "the command runs again when it's done.", ct).ConfigureAwait(false))
                 {
-                    return await handler(invocation, ct).ConfigureAwait(false);
-                }
-                catch (TfvcMessage ex)
-                {
-                    Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: _lifetime.Token));
-                    return null;
-                }
-                catch (TfException ex) when (ex.SignIn && !signedIn && _tf is { } tf && SignInCollection is { } collection)
-                {
-                    // tf's sign-in in a terminal, then the command once more.
-                    if (!await _signIn.SignInAsync(tf, collection, "Sign In to TFVC", "the command runs again when it's done.", ct).ConfigureAwait(false))
-                    {
-                        return null;
-                    }
-                }
-                catch (TfException ex)
-                {
-                    Report(ex);
-                    return null;
+                    return default;
                 }
             }
-        }));
+            catch (TfException ex)
+            {
+                Report(ex);
+                return default;
+            }
+        }
+    }
 
     /// <summary>The collection to sign in to: the open workspace's, else the one the user last named.</summary>
     private string? SignInCollection => Workspace?.Info.Collection ?? _connector.LastCollection;

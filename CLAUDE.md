@@ -11,7 +11,17 @@ The TFVC plugin for Codalus IDE (id `codalus.tfvc`). The IDE, its plugin API and
 - Tests never reach a server or need a real tf: `FakeTf` answers with output from `tests/Codalus.Tfvc.Tests/Recorded/`. New output a real tf writes goes there, with a test.
 - A test that fails and then passes on a retry is a bug: find the cause.
 - The version is in `Codalus.Tfvc.csproj` and `codalus-plugin.json`; they must agree (a test checks).
-- Every change reaches `main` through a pull request; never push to `main` or push a tag. Merging into `main` releases a version that has no release yet (`release.yml` tags `v<version>` itself): raise the version in the pull request to release.
+- Every change reaches `main` through a pull request, with its QA pass (QA before it's done); never push to `main` or push a tag. Merging into `main` releases a version that has no release yet (`release.yml` tags `v<version>` itself): raise the version in the pull request to release.
+
+## QA before it's done
+
+Every new feature, and every change users can see (a window, a dialog, a command, a setting, a message), gets a QA pass in the real Codalus IDE before it's called done, pushed or put in a pull request: skill `qa` (`.claude/skills/qa/`). Passing tests aren't the pass: they replay recorded output, and only the real IDE and a real tf show what users get.
+
+1. **Look at it**: the plugin loaded into the IDE (`--plugin-dir`, with codalus-ide's `eng/qa.sh` on Linux), every state screenshotted (no workspace, empty, data, a lot of data, long paths, tf missing, tf refusing, signed out), in a dark, a light and a high-contrast theme, narrow and wide, and compared with the IDE's own windows and the classic IDE's Team Explorer.
+2. **Use it as a user**: find it from the menus and the palette, do the job end to end as the README says, with the keyboard only; then **try to break it** (odd names and paths, double clicks, cancelling a long tf, closing mid-way, tf missing or failing, a file changed on disk).
+3. **Judge the experience**: consistent with the IDE and the classic IDE, easy (good defaults, no dead ends, every tf failure said in words with what to do), top quality (responsive, nothing cut off or unfinished).
+
+Where no tf or server is at hand, `eng/stand-in-tf/tf` (as `tfvc.location`) replays the recorded output, so the windows can be looked at with data and every other command shows the error state; what a command really does needs a real tf against a real collection (the maintainer's machine). Fix what the pass finds in the same change, each bug with a test that fails without the fix, and say in the pull request's **QA** section what was checked where, with which tf, and what wasn't.
 
 ## Build, test
 

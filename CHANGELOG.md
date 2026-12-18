@@ -10,6 +10,10 @@ Needs Codalus IDE 1.4 or later (plugin API 1.7.0). Until 1.4 is released, a nigh
 - **The Workspace drop-down** switches to another of your workspaces on the collection, without closing the solution.
 - **Busy indicators**: a bar in Team Explorer and the Source Control Explorer says what tf is doing, and the button you pressed stays disabled until it's done. Reading folders, properties, history and shelvesets no longer waits for the workspace's other tf commands.
 
+## 0.1.1
+
+- **A check-in that fails says so.** When tf refused a check-in from the Pending Changes window (Check In, or Ctrl+Enter in the comment), nothing showed: the window stayed as it was and the error went only to the IDE's Plugins output. It now shows the error with **Show Output**, keeps your comment to try again, and when tf isn't signed in it offers **Sign In in a Terminal** and then checks in, as the commands do. The same holds for everything else the window runs with tf: Shelve, Find Shelvesets, Unshelve, Delete Shelveset, Promote, opening a shelveset and comparing its files.
+
 ## 0.1.0
 
 The first release that isn't a preview, the same as 0.1.0-preview.7. Needs Codalus IDE 1.3 or later (plugin API 1.6.0).
