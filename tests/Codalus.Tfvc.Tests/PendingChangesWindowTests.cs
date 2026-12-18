@@ -95,6 +95,45 @@ public sealed partial class TfvcPluginTests
     }
 
     [Fact]
+    public async Task A_check_in_tf_refuses_says_why_and_keeps_the_comment()
+    {
+        Pending.Add((File("a.txt"), "edit"));
+        _tf.Answer = r => r.Arguments[0] == "checkin" ? FakeTf.Failed(100, "TF10141: No files checked in: resolve the conflicts and try again.") : Answer(r);
+        string? shown = null;
+        _context.Window.NotificationResponder = n => n.Severity == NotificationSeverity.Error ? (shown = "Show Output") : null;
+        await StartAsync();
+
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent("comment:0", "change", "A change"), Ct);
+        await _context.Window.ClickAsync(View, "checkIn");
+        await _plugin!.WhenIdleAsync();
+
+        var failure = Assert.Single(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Error);
+        Assert.StartsWith("TFVC: ", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Show Output", failure.Actions);
+        Assert.Equal("Show Output", shown);
+        Assert.DoesNotContain(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Info);
+        Assert.Equal("A change", _context.Window.FindElement(View, "comment:0")!.Value); // the comment is still there to try again
+    }
+
+    [Fact]
+    public async Task A_check_in_tf_isnt_signed_in_for_signs_in_and_checks_in()
+    {
+        Pending.Add((File("a.txt"), "edit"));
+        var signedIn = false;
+        _tf.Answer = r => r.Arguments[0] == "checkin" && !signedIn ? FakeTf.Failed(100, "TF30063: You are not authorized to access https://dev.azure.com/contoso/.") : Answer(r);
+        _terminals.OnOpen = () => signedIn = true;
+        _context.Window.MessageResponder = m => m.Buttons.Contains(TfSignIn.SignInInTerminal) ? TfSignIn.SignInInTerminal : null;
+        await StartAsync();
+
+        await _context.Window.RaiseViewEventAsync(View, new ViewEvent("comment:0", "submit", "A change"), Ct);
+
+        Assert.Single(_terminals.Opened);
+        Assert.Equal(2, _tf.Requests.Count(r => r.Arguments[0] == "checkin"));
+        Assert.DoesNotContain(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Error);
+        Assert.NotNull(_context.Window.FindElement(View, "comment:1")); // checked in: a new, empty comment box
+    }
+
+    [Fact]
     public async Task Exclude_all_and_include_all_move_every_change()
     {
         var a = File("a.txt");
