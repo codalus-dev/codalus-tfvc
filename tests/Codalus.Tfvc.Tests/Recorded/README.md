@@ -1,0 +1,15 @@
+# Recorded tf output
+
+What a real tf wrote, with the names replaced (`Contoso`, `$/Contoso/Main`, `contoso-pc`). `FakeTf` answers the tests
+with it, and `TfOutputTests` parses it.
+
+## Stand-ins still to record
+
+These follow tf.exe's documented formats, but no real tf wrote them yet. Record them with `eng/record-tf.ps1` (tf.exe)
+or `eng/record-tf.sh` (Team Explorer Everywhere) in a workspace, replace the names, and keep the file names:
+
+| File | Command |
+|---|---|
+| `dir-items-exe.txt` | `tf dir $/Contoso/Main /collection:<url>` |
+| `properties-exe.txt` | `tf properties $/Contoso/Main/* /collection:<url> /workspace:<name>` |
+| `status-user-detailed.txt` | `tf status $/Contoso/Main/* /collection:<url> /user:* /format:detailed` |

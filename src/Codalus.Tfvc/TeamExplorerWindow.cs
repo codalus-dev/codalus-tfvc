@@ -5,16 +5,23 @@ using Codalus.Tfvc.Tf;
 namespace Codalus.Tfvc;
 
 /// <summary>
-/// The Pending Changes tool window (plugin API 1.5.0), laid out as the classic IDE's: Check In, Shelve and Actions at the
-/// top, the comment, then Included and Excluded Changes as folder trees with the icon theme's icons, Exclude All, Include
-/// All, View Options and a "Detected" link. Its other pages, each with a way back: Promote Candidate Changes (the
-/// detected ones), Shelve, Find Shelvesets and a shelveset's details (compare a file, unshelve, delete). The trees' rows
-/// are files (their paths are the ids) and folders (<c>folder:&lt;path&gt;</c>), with a row menu (<c>view/row</c>).
+/// The Team Explorer tool window, as the classic IDE's: pages under a Back and a Home button, and a busy bar while tf runs.
+/// <list type="bullet">
+/// <item>Home: the team project and its collection, tiles to the other pages, the Source Control Explorer and the web
+/// portal's work items and builds, and the workspace's solutions.</item>
+/// <item>Pending Changes (plugin API 1.5.0): Check In, Shelve and Actions at the top, the workspace, the comment, then
+/// Included and Excluded Changes as folder trees with the icon theme's icons, Exclude All, Include All, View Options and a
+/// "Detected" link. Its other pages: Promote Candidate Changes (the detected ones), Shelve, Find Shelvesets and a
+/// shelveset's details (compare a file, unshelve, delete).</item>
+/// <item>Settings: the workspaces and the plugin's settings.</item>
+/// </list>
+/// The trees' rows are files (their paths are the ids) and folders (<c>folder:&lt;path&gt;</c>), with a row menu
+/// (<c>view/row</c>). A button stays disabled while what it started runs.
 /// </summary>
-internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWorkspace?> workspace, Func<string?> problem)
+internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 {
     /// <summary>The tool window's id: the <c>view</c> context key of its row menus.</summary>
-    public const string ViewId = "tfvc.pendingChanges";
+    public const string ViewId = "tfvc.teamExplorer";
 
     public const string IncludedTable = "included";
     public const string ExcludedTable = "excluded";
@@ -25,6 +32,8 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
     internal enum Page
     {
+        Home,
+        Settings,
         Pending,
         Promote,
         Shelve,
@@ -33,6 +42,8 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
     }
 
     private readonly Dictionary<string, List<string>> _selected = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _running = new(StringComparer.Ordinal);
+    private readonly Stack<Page> _back = new();
     private readonly Lock _lock = new();
     private string _comment = string.Empty;
     private string _shelveName = string.Empty;
@@ -44,7 +55,9 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
     private TfShelveset? _shelveset;
     private IReadOnlyList<TfChange> _shelved = [];
 
-    internal Page Current { get; private set; } = Page.Pending;
+    internal Page Current { get; private set; } = Page.Home;
+
+    private TfvcWorkspace? Workspace => host.Workspace;
 
     /// <summary>The boxes' ids change after a check-in or a shelve, so they start empty.</summary>
     private string Generation => _generation.ToString(CultureInfo.InvariantCulture);
@@ -54,7 +67,13 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
     {
         try
         {
-            context.Window.SetView(ViewId, Build());
+            ViewNode page;
+            lock (_lock)
+            {
+                page = ViewNodes.Disable(Build(), _running);
+            }
+
+            context.Window.SetView(ViewId, host.Activity.Text is { } running ? ViewNodes.WithBusyBar(page, running) : page);
         }
         catch (NotSupportedException)
         {
@@ -62,16 +81,115 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
         }
     }
 
+    /// <summary>Goes to <paramref name="page"/>; Back returns to the page before it.</summary>
     public void Show(Page page)
     {
+        lock (_lock)
+        {
+            if (page != Current)
+            {
+                _back.Push(Current);
+            }
+
+            if (page == Page.Home)
+            {
+                _back.Clear();
+            }
+        }
+
         Current = page;
         Render();
     }
 
+    /// <summary>Handles a click with its button disabled until it's done.</summary>
     public async Task OnEventAsync(ViewEvent e, CancellationToken cancellationToken)
+    {
+        if (e.Kind != "click")
+        {
+            await HandleAsync(e, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (!_running.Add(e.ElementId))
+            {
+                return; // already running
+            }
+        }
+
+        Render();
+        try
+        {
+            await HandleAsync(e, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _running.Remove(e.ElementId);
+            }
+
+            Render();
+        }
+    }
+
+    private async Task HandleAsync(ViewEvent e, CancellationToken cancellationToken)
     {
         switch (e.ElementId, e.Kind)
         {
+            case ("navBack", "click"):
+                lock (_lock)
+                {
+                    Current = _back.TryPop(out var previous) ? previous : Page.Home;
+                }
+
+                Render();
+                break;
+            case ("navRefresh", "click"):
+                host.Solutions.Forget();
+                await context.Commands.ExecuteAsync("tfvc.refresh", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("navHome", "click"):
+                Show(Page.Home);
+                break;
+            case ("pendingChanges", "click"):
+                Show(Page.Pending);
+                break;
+            case ("settings", "click"):
+                Show(Page.Settings);
+                break;
+            case ("sourceControlExplorer", "click"):
+                await context.Commands.ExecuteAsync("tfvc.showSourceControlExplorer", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("webPortal" or "taskBoard" or "workItems" or "builds", "click") when ProjectUrl(e.ElementId) is { } url:
+                await context.Commands.ExecuteAsync("workbench.openExternal", cancellationToken, url).ConfigureAwait(false);
+                break;
+            case ("workspace", "change") when e.Value is { Length: > 0 } name && name != Workspace?.Info.Name:
+                await host.SwitchWorkspaceAsync(name, cancellationToken).ConfigureAwait(false);
+                break;
+            case ("newSolution", "click"):
+                await context.Commands.ExecuteAsync("templates.newSolution", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("openSolution", "click"):
+                await context.Commands.ExecuteAsync("workbench.openSolution", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("folderView", "click") when Workspace is { } current:
+                await context.Commands.ExecuteAsync("workbench.openFolder", cancellationToken, current.Root).ConfigureAwait(false);
+                break;
+            case ("solutions", "activate") when e.Value is { } solution && File.Exists(solution):
+                await context.Commands.ExecuteAsync("workbench.openSolution", cancellationToken, solution).ConfigureAwait(false);
+                break;
+            case ("rescanSolutions", "click"):
+                host.Solutions.Forget();
+                Render();
+                break;
+            case ("openSettings", "click"):
+                await context.Commands.ExecuteAsync("workbench.openSettings", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("showOutput", "click"):
+                await context.Commands.ExecuteAsync("tfvc.showOutput", cancellationToken).ConfigureAwait(false);
+                break;
             case ("connect", "click"):
                 await context.Commands.ExecuteAsync("tfvc.connect", cancellationToken).ConfigureAwait(false);
                 break;
@@ -111,17 +229,17 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             case ("find", "click"):
                 await FindShelvesetsAsync(cancellationToken).ConfigureAwait(false);
                 break;
-            case ("excludeAll", "click") when workspace() is { } current:
+            case ("excludeAll", "click") when Workspace is { } current:
                 current.SetExcluded([.. current.IncludedChanges.Select(c => c.LocalPath)], excluded: true);
                 break;
-            case ("includeAll", "click") when workspace() is { } current:
+            case ("includeAll", "click") when Workspace is { } current:
                 current.SetExcluded([.. current.ExcludedPending.Select(c => c.LocalPath)], excluded: false);
                 break;
             case ("viewTree" or "viewList", "click"):
                 _list = e.ElementId == "viewList";
                 Render();
                 break;
-            case ("undoAll", "click") when workspace() is { Status.Pending.Count: > 0 } current:
+            case ("undoAll", "click") when Workspace is { Status.Pending.Count: > 0 } current:
                 await context.Commands.ExecuteAsync("tfvc.undo", cancellationToken, ViewId, IncludedTable, current.Status.Pending.Select(c => c.LocalPath).ToArray()).ConfigureAwait(false);
                 break;
             case ("detected", "click"):
@@ -130,7 +248,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             case ("promote", "click"):
                 await PromoteAsync(Selected(DetectedTable), cancellationToken).ConfigureAwait(false);
                 break;
-            case ("promoteAll", "click") when workspace() is { } current:
+            case ("promoteAll", "click") when Workspace is { } current:
                 await PromoteAsync([.. current.Status.Detected.Select(c => c.LocalPath)], cancellationToken).ConfigureAwait(false);
                 break;
             case ("shelve", "click"):
@@ -144,7 +262,14 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
                 await FindShelvesetsAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case ("back", "click"):
-                Show(Page.Pending);
+                lock (_lock)
+                {
+                    _back.Clear();
+                    _back.Push(Page.Home);
+                }
+
+                Current = Page.Pending;
+                Render();
                 break;
             case ("backToShelvesets", "click"):
                 Show(Page.Shelvesets);
@@ -203,7 +328,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
     public async Task OpenShelvesetAsync(string spec, CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current || _shelvesets.FirstOrDefault(s => s.Spec == spec) is not { } shelveset)
+        if (Workspace is not { } current || _shelvesets.FirstOrDefault(s => s.Spec == spec) is not { } shelveset)
         {
             return;
         }
@@ -215,7 +340,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
     public async Task UnshelveAsync(TfShelveset shelveset, CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current)
+        if (Workspace is not { } current)
         {
             return;
         }
@@ -226,13 +351,14 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
             return true;
         }, cancellationToken: cancellationToken).ConfigureAwait(false);
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        Show(Page.Pending);
+        Current = Page.Pending;
+        Render();
         await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteShelvesetAsync(TfShelveset shelveset, CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current)
+        if (Workspace is not { } current)
         {
             return;
         }
@@ -260,7 +386,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
     /// <summary>Shelved files against the changesets they're based on, in the IDE's diff (<c>workbench.openDiff</c>).</summary>
     public async Task CompareShelvedAsync(IReadOnlyList<string> serverPaths, CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current || _shelveset is not { } shelveset)
+        if (Workspace is not { } current || _shelveset is not { } shelveset)
         {
             return;
         }
@@ -306,7 +432,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
     private async Task CheckInAsync(CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current)
+        if (Workspace is not { } current)
         {
             return;
         }
@@ -347,15 +473,16 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
         }
 
         await context.Commands.ExecuteAsync("tfvc.include", cancellationToken, ViewId, DetectedTable, paths.ToArray()).ConfigureAwait(false);
-        if (workspace() is { Status.Detected.Count: 0 })
+        if (Workspace is { Status.Detected.Count: 0 })
         {
-            Show(Page.Pending);
+            Current = Page.Pending;
+            Render();
         }
     }
 
     private async Task ShelveAsync(CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current)
+        if (Workspace is not { } current)
         {
             return;
         }
@@ -374,7 +501,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
         }
 
         IReadOnlyList<string>? paths = current.ExcludedPending.Count == 0 ? null : [.. included.Select(c => c.LocalPath)];
-        var done = await context.Window.WithProgressAsync($"Shelving {name}", (_, ct) => current.Tf.ShelveAsync(current.Root, name, comment, paths, _preserve, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
+        var done = await context.Window.WithProgressAsync($"Shelving {name}", (_, ct) => current.Tf.ShelveAsync(current.Roots, name, comment, paths, _preserve, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
         lock (_lock)
         {
             _shelveName = string.Empty;
@@ -387,13 +514,14 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
         }
 
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        Show(Page.Pending);
+        Current = Page.Pending;
+        Render();
         await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : $"Shelved {name}."), cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FindShelvesetsAsync(CancellationToken cancellationToken)
     {
-        if (workspace() is not { } current)
+        if (Workspace is not { } current)
         {
             return;
         }
@@ -404,14 +532,120 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
     private ViewNode Build()
     {
-        if (workspace() is not { } current)
+        var page = Current;
+        var body = Workspace is not { } current
+            ? page == Page.Settings ? SettingsPage(null) : NoWorkspace()
+            : page switch
+            {
+                Page.Home => HomePage(current),
+                Page.Settings => SettingsPage(current),
+                _ => WorkspacePage(current),
+            };
+        bool canGoBack;
+        lock (_lock)
         {
-            return ViewNode.Stack(
-                ViewNode.Heading("Pending Changes"),
-                ViewNode.Label(problem() ?? "The open solution or folder isn't in a TFVC workspace.", "muted"),
-                ViewNode.Row(ViewNode.Button("connect", "Connect to TFVC Workspace…", primary: true), ViewNode.Link("manageWorkspaces", "Manage Workspaces…")));
+            canGoBack = _back.Count > 0;
         }
 
+        var title = page switch
+        {
+            Page.Home => "Home",
+            Page.Settings => "Settings",
+            Page.Shelve => "Shelve",
+            Page.Shelvesets => "Find Shelvesets",
+            Page.Shelveset => "Shelveset Details",
+            _ => "Pending Changes",
+        };
+        var navigation = ViewNode.Toolbar(
+            ViewNode.IconButton("navBack", "arrow-left", "Back") with { Disabled = !canGoBack },
+            ViewNode.IconButton("navHome", "home", "Home"),
+            ViewNode.IconButton("navRefresh", "refresh", "Refresh"),
+            ViewNode.Separator(),
+            ViewNode.Label(title, "heading"));
+        return ViewNode.Stack(navigation, body);
+    }
+
+    private ViewNode NoWorkspace() =>
+        ViewNode.Stack(
+            ViewNode.Label(host.Problem ?? "The open solution or folder isn't in a TFVC workspace.", "muted"),
+            ViewNode.Row(ViewNode.Button("connect", "Connect to TFVC Workspace…", primary: true), ViewNode.Link("manageWorkspaces", "Manage Workspaces…")),
+            ViewNode.Section("settingsSection", "Settings", ViewNode.Link("settings", "Settings")));
+
+    /// <summary>
+    /// Home: the team project (the open working folder's) on its collection, the tiles, the project's links and the
+    /// workspace's solutions, found in the background.
+    /// </summary>
+    private ViewNode HomePage(TfvcWorkspace current)
+    {
+        var project = Project(current);
+        List<ViewNode> projectLinks = [];
+        if (current.Info.Collection is not null && project is not null)
+        {
+            projectLinks.Add(ViewNode.Link("webPortal", "Web Portal"));
+            projectLinks.Add(ViewNode.Link("taskBoard", "Task Board"));
+        }
+
+        var web = current.Info.Collection is not null && project is not null;
+        List<ViewNode> tiles =
+        [
+            ViewNode.Tile("pendingChanges", "Pending Changes", "document-check"),
+            ViewNode.Tile("sourceControlExplorer", "Source Control Explorer", "repository"),
+        ];
+        if (web)
+        {
+            tiles.Add(ViewNode.Tile("workItems", "Work Items", "task-list"));
+            tiles.Add(ViewNode.Tile("builds", "Builds", "build"));
+        }
+
+        tiles.Add(ViewNode.Tile("settings", "Settings", "gear"));
+
+        var solutions = host.Solutions.Get(current);
+        ViewNode list = solutions switch
+        {
+            null => ViewNode.Progress("Looking for solutions in the workspace"),
+            { Count: 0 } => ViewNode.Label("No solutions in the workspace's working folders.", "muted"),
+            _ => ViewNode.Tree("solutions", [.. solutions.Select(path => ViewNode.TreeItem(path, Path.GetFileName(path)) with
+            {
+                Icon = "solution",
+                Description = Path.GetDirectoryName(path),
+            })]),
+        };
+        var workspaces = host.Workspaces;
+        return ViewNode.Stack(
+            ViewNode.Heading(project ?? current.Info.Name),
+            ViewNode.Label(current.Info.Collection ?? current.Info.Name, "muted"),
+            ViewNode.Row([.. tiles]),
+            ViewNode.Section("project", "Project", projectLinks.Count > 0 ? ViewNode.Row([.. projectLinks]) : ViewNode.Label("The collection's address isn't known.", "muted")),
+            ViewNode.Section(
+                "solutionsSection",
+                "Solutions",
+                ViewNode.Row(
+                    ViewNode.Label("Workspace:"),
+                    ViewNode.Dropdown("workspace", workspaces.Contains(current.Info.Name) ? workspaces : [current.Info.Name, .. workspaces], current.Info.Name)),
+                ViewNode.Row(
+                    ViewNode.Link("newSolution", "New…"),
+                    ViewNode.Link("openSolution", "Open…"),
+                    ViewNode.Link("folderView", "Show Folder View"),
+                    ViewNode.Link("rescanSolutions", "Look Again")),
+                list));
+    }
+
+    private static ViewNode SettingsPage(TfvcWorkspace? current) =>
+        ViewNode.Stack(
+            ViewNode.Section(
+                "workspaceSettings",
+                "Workspace",
+                current is null ? ViewNode.Label("No workspace is open.", "muted") : ViewNode.Label($"{current.Info.Name} ({current.Roots.Count} working folder(s))", "muted"),
+                ViewNode.Link("manageWorkspaces", "Manage Workspaces…"),
+                ViewNode.Link("connect", "Connect to TFVC Workspace…")),
+            ViewNode.Section(
+                "pluginSettings",
+                "Source Control",
+                ViewNode.Link("openSettings", "TFVC Settings (tf's location, check-out)"),
+                ViewNode.Link("showOutput", "Show tf's Output")));
+
+    private ViewNode WorkspacePage(TfvcWorkspace current)
+    {
         return Current switch
         {
             Page.Promote => PromotePage(current),
@@ -435,7 +669,7 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
 
         List<ViewNode> children =
         [
-            ViewNode.Row(ViewNode.Heading("Pending Changes"), ViewNode.Label(current.Info.Name, "muted")),
+            ViewNode.Row(ViewNode.Label("Workspace:"), ViewNode.Dropdown("workspace", host.Workspaces.Contains(current.Info.Name) ? host.Workspaces : [current.Info.Name, .. host.Workspaces], current.Info.Name)),
             ViewNode.Row(
                 ViewNode.Button("checkIn", "Check In", primary: true) with { Disabled = included.Count == 0 },
                 ViewNode.MenuButton("shelveMenu", "Shelve", ViewNode.Button("shelve", "Shelve…"), ViewNode.Button("findShelvesets", "Find Shelvesets")) with { Style = "link" },
@@ -583,10 +817,36 @@ internal sealed class PendingChangesWindow(IPluginContext context, Func<TfvcWork
         return ViewNode.Tree(id, items) with { MultiSelect = true, Value = string.Join('\n', selected) };
     }
 
+    /// <summary>The team project: the first folder of the working folder's server path (<c>$/Contoso/Main</c>: Contoso).</summary>
+    internal static string? Project(TfvcWorkspace current)
+    {
+        var server = current.Info.Mappings.FirstOrDefault(m => TfvcWorkspace.IsUnder(current.Root, m.LocalPath))?.ServerPath ?? current.Info.Mappings[0].ServerPath;
+        var parts = server.TrimStart('$', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 0 ? parts[0] : null;
+    }
+
+    /// <summary>The web portal's pages of the team project, on its collection.</summary>
+    private string? ProjectUrl(string page)
+    {
+        if (Workspace is not { Info.Collection: { } collection } current || Project(current) is not { } project)
+        {
+            return null;
+        }
+
+        var root = collection.TrimEnd('/') + "/" + Uri.EscapeDataString(project) + "/";
+        return page switch
+        {
+            "workItems" => root + "_workitems",
+            "builds" => root + "_build",
+            "taskBoard" => root + "_backlogs/TaskBoard",
+            _ => root,
+        };
+    }
+
     /// <summary>A table's changes: the window's lists, or a shelveset's (their ids are server paths).</summary>
     private IReadOnlyList<TfChange> Changes(string table) =>
         table == ShelvedTable ? _shelved
-        : workspace() is not { } current ? []
+        : Workspace is not { } current ? []
         : table switch
         {
             IncludedTable => current.IncludedChanges,

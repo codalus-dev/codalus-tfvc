@@ -8,6 +8,12 @@
 #   tf workspaces …           workspaces-clc.txt
 #   tf workfold <folder>      workfold-clc.txt, the folder mapped to $/Contoso/Main
 #   tf status <folder> …      status-xml.txt, the changes under that folder
+#   tf dir $/Contoso/Main …   dir-items-exe.txt, its folders and files (the Source Control Explorer)
+#   tf properties … $/Contoso/Main/*         properties-exe.txt
+#   tf status … -user:* … $/Contoso/Main/*   status-xml.txt, everyone's changes there
+#
+# The last three are stand-ins written from tf's documented formats, not yet recorded (Recorded/README.md); other
+# folders of the explorer show its error state.
 #
 # Every other command fails, as tf does, with a message that says it isn't recorded: a check-in, a shelve or a get
 # shows the plugin's error state, never a success it didn't earn. What a command really does needs a real tf (the
@@ -37,7 +43,20 @@ replay() {
   fi
 }
 
+# Whether an argument is exactly $1.
+has() { local want="$1"; shift; for arg in "$@"; do [ "$arg" = "$want" ] && return 0; done; return 1; }
+
 case "${1:-}" in
+  dir)
+    if [ "${2:-}" = '$/Contoso/Main' ]; then cat "$recorded/dir-items-exe.txt"; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf dir \$/Contoso/Main' is)" >&2
+      exit 100
+    fi ;;
+  properties)
+    if has '$/Contoso/Main/*' "$@"; then cat "$recorded/properties-exe.txt"; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf properties … \$/Contoso/Main/*' is)" >&2
+      exit 100
+    fi ;;
   workspaces) replay workspaces-clc.txt ;;
   workfold)
     if [ "$#" -eq 2 ] && [ -n "$folder" ]; then replay workfold-clc.txt; else
@@ -45,7 +64,8 @@ case "${1:-}" in
       exit 100
     fi ;;
   status)
-    if [ -n "$folder" ]; then replay status-xml.txt; else
+    if [ -n "$folder" ]; then replay status-xml.txt
+    elif has '-user:*' "$@" && has '$/Contoso/Main/*' "$@"; then cat "$recorded/status-xml.txt"; else
       echo "stand-in tf: 'tf $*' isn't recorded (only 'tf status <folder> …' is)" >&2
       exit 100
     fi ;;

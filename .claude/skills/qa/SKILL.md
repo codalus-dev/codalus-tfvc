@@ -37,7 +37,9 @@ bash $ide/eng/qa.sh stop
 
 - **The stand-in** (`eng/stand-in-tf/tf`, Linux and macOS) answers `workspaces`, `workfold <folder>` and
   `status <folder>` with the recorded output in `tests/Codalus.Tfvc.Tests/Recorded/`, the opened folder standing for
-  the recorded workspace's: the workspace `contoso-mac`, three pending changes and two detected ones. Every other
+  the recorded workspace's: the workspace `contoso-mac`, three pending changes and two detected ones. For the Source
+  Control Explorer it answers `dir`, `properties` and everyone's `status` of `$/Contoso/Main` (its other folders show
+  the explorer's error state). Every other
   command fails with "isn't recorded", which is how you see the plugin's error states. It can't show what a check-in,
   a shelve or a get really does.
 - **A real tf** against a real collection (Team Explorer Everywhere, or tf.exe on Windows) is the only check of what a

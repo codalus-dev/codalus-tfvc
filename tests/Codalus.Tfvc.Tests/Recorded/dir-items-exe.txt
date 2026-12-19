@@ -1,0 +1,8 @@
+$/Contoso/Main:
+$build
+$src
+.gitignore
+Contoso.slnx
+README.md
+
+5 item(s)

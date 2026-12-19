@@ -1,0 +1,34 @@
+name: The plugin API from a Codalus IDE build
+description: >-
+  While eng/ide-ref.txt names a Codalus IDE tag (a nightly that has a plugin API nuget.org doesn't have yet), packs
+  Codalus.Plugins.Abstractions and Codalus.Plugins.Testing from that tag into .ide-packages (eng/ide-packages.sh), which
+  restore then uses. Without the file it does nothing, and the packages come from nuget.org.
+runs:
+  using: composite
+  steps:
+    - id: ref
+      shell: bash
+      run: |
+        if [ -f eng/ide-ref.txt ]; then
+          ref=$(tr -d '[:space:]' < eng/ide-ref.txt)
+          echo "::notice::The plugin API comes from Codalus IDE $ref (eng/ide-ref.txt), not nuget.org."
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.ref.outputs.ref != ''
+      uses: actions/checkout@v4
+      with:
+        repository: codalus-dev/codalus-ide
+        ref: ${{ steps.ref.outputs.ref }}
+        path: .ide
+        persist-credentials: false
+        sparse-checkout: |
+          src/Codalus.Plugins.Abstractions
+          src/Codalus.Plugins.Testing
+    # The IDE builds with its own SDK; the plugin's global.json rolls forward to it.
+    - if: steps.ref.outputs.ref != ''
+      uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: .ide/global.json
+    - if: steps.ref.outputs.ref != ''
+      shell: bash
+      run: bash eng/ide-packages.sh .ide

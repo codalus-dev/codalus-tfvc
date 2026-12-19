@@ -112,4 +112,66 @@ public sealed class TfOutputTests
     [InlineData("encoding", "M")]
     public void A_changes_letter(string changeTypes, string letter) =>
         Assert.Equal(letter, new TfChange("/a", "$/a", changeTypes.Split(", ")).Letter);
+
+    [Fact]
+    public void Workfold_keeps_the_cloaked_folders_apart()
+    {
+        var info = TfOutput.ParseWorkfold("===============\nWorkspace:  contoso-pc\n $/Contoso/Main: C:\\src\\Main\n (cloaked) $/Contoso/Main/build:\n");
+
+        Assert.NotNull(info);
+        Assert.Equal([new TfMapping("$/Contoso/Main", @"C:\src\Main")], info.Mappings);
+        Assert.Equal(["$/Contoso/Main/build"], info.Cloaked);
+    }
+
+    [Fact]
+    public void Dir_lists_a_folders_folders_and_files()
+    {
+        Assert.Equal(
+            [
+                new TfItem("$/Contoso/Main/build", true),
+                new TfItem("$/Contoso/Main/src", true),
+                new TfItem("$/Contoso/Main/.gitignore", false),
+                new TfItem("$/Contoso/Main/Contoso.slnx", false),
+                new TfItem("$/Contoso/Main/README.md", false),
+            ],
+            TfOutput.ParseDirItems(Recorded.Read("dir-items-exe.txt")));
+        Assert.Equal([new TfItem("$/Contoso", true), new TfItem("$/Fabrikam", true)], TfOutput.ParseDirItems(Recorded.Read("dir-exe.txt")));
+    }
+
+    [Fact]
+    public void Properties_have_what_the_workspace_and_the_server_have()
+    {
+        var items = TfOutput.ParseProperties(Recorded.Read("properties-exe.txt"));
+
+        Assert.Equal(["$/Contoso/Main/build", "$/Contoso/Main/src", "$/Contoso/Main/.gitignore", "$/Contoso/Main/Contoso.slnx", "$/Contoso/Main/README.md"], items.Select(i => i.ServerPath));
+        Assert.True(items[0].IsFolder);
+        Assert.Equal(@"C:\src\Contoso\Main\build", items[0].LocalPath);
+
+        // Not downloaded: no local block, and a check-out lock by someone else.
+        var solution = items[3];
+        Assert.False(solution.IsFolder);
+        Assert.Null(solution.LocalPath);
+        Assert.Equal("Not downloaded", solution.Latest);
+        Assert.Equal(("checkout", "John Smith", 1873L, "utf-8"), (solution.Lock, solution.LockOwner, solution.Size, solution.FileType));
+        Assert.Equal("Friday, November 27, 2026 11:40:05 AM", solution.LastModified);
+
+        // An older version, edited.
+        var readme = items[4];
+        Assert.Equal((1180, 1204, "edit", "No"), (readme.LocalChangeset, readme.ServerChangeset, readme.Change, readme.Latest));
+        Assert.Equal("Yes", items[2].Latest);
+    }
+
+    [Fact]
+    public void Everyones_pending_changes_name_their_owner_and_workspace()
+    {
+        var changes = TfOutput.ParseDetailed(Recorded.Read("status-user-detailed.txt")).Pending;
+
+        Assert.Equal(
+            [
+                ("$/Contoso/Main/Contoso.slnx", "John Smith", "FABRIKAM-PC"),
+                ("$/Contoso/Main/README.md", "Jane Doe", "CONTOSO-PC"),
+                ("$/Contoso/Main/README.md", "John Smith", "FABRIKAM-PC"),
+            ],
+            changes.Select(c => (c.ServerPath!, c.Owner!, c.Workspace!)));
+    }
 }

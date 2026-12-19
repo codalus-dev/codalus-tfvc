@@ -4,9 +4,11 @@ using Codalus.Tfvc.Tf;
 namespace Codalus.Tfvc;
 
 /// <summary>
-/// A TFVC workspace's working folder as a source control provider: the Source Control Providers window lists its pending
-/// changes (Included Changes) and a local workspace's detected ones (Detected Changes), its commit box checks in, and
-/// opening a file compares it with its workspace version.
+/// A TFVC workspace as a source control provider: the Source Control Providers window lists the pending changes of all of
+/// its working folders (Included Changes) and a local workspace's detected ones (Detected Changes), its commit box checks
+/// in, and opening a file compares it with its workspace version. <see cref="Root"/> is the working folder that holds the
+/// open solution (the provider's folder); <see cref="Roots"/> are all of them, as the classic IDE's Pending Changes shows
+/// the whole workspace.
 /// </summary>
 internal sealed class TfvcWorkspace : ISourceControlProvider
 {
@@ -30,6 +32,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         Tf = tf;
         Info = info;
         Root = root;
+        Roots = RootsOf(info, root);
         _sourceControl = sourceControl;
         Excluded = ExcludedChanges.Load(dataFolder, info.Collection, info.Name);
     }
@@ -65,15 +68,63 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
     public TfWorkspaceInfo Info { get; }
 
-    /// <summary>The working folder (the mapping's local folder) the provider lists changes under.</summary>
+    /// <summary>The working folder (the mapping's local folder) that holds the open solution: the provider's folder.</summary>
     public string Root { get; }
+
+    /// <summary>
+    /// The workspace's working folders whose changes are listed: <see cref="Root"/> first, then the others that are on disk,
+    /// each once (one inside another is read with it).
+    /// </summary>
+    public IReadOnlyList<string> Roots { get; }
 
     public TfStatus Status => Volatile.Read(ref _status);
 
     private static StringComparison PathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    /// <summary>Whether <paramref name="path"/> is under <see cref="Root"/>.</summary>
-    public bool Contains(string path) => IsUnder(path, Root);
+    /// <summary>Whether <paramref name="path"/> is in one of the workspace's working folders.</summary>
+    public bool Contains(string path) => Info.Mappings.Any(m => IsUnder(path, m.LocalPath));
+
+    /// <summary>The local folders of the server folders the workspace cloaks.</summary>
+    public IReadOnlyList<string> Cloaked => [.. Info.Cloaked.Select(LocalPathOf).OfType<string>()];
+
+    /// <summary>Where the workspace has <paramref name="serverPath"/> (its deepest mapping), or null when it isn't mapped.</summary>
+    public string? LocalPathOf(string serverPath) => LocalPathOf(Info, serverPath);
+
+    internal static string? LocalPathOf(TfWorkspaceInfo info, string serverPath)
+    {
+        var mapping = info.Mappings
+            .Where(m => serverPath.Equals(m.ServerPath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase) || serverPath.StartsWith(m.ServerPath.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))
+            .MaxBy(m => m.ServerPath.Length);
+        if (mapping is null)
+        {
+            return null;
+        }
+
+        var rest = serverPath[mapping.ServerPath.TrimEnd('/').Length..].TrimStart('/');
+        return rest.Length == 0 ? mapping.LocalPath : Path.Combine(mapping.LocalPath, rest.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    private static List<string> RootsOf(TfWorkspaceInfo info, string root)
+    {
+        List<string> roots = [root];
+        foreach (var local in info.Mappings.Select(m => Path.TrimEndingDirectorySeparator(Path.GetFullPath(m.LocalPath))).OrderBy(p => p.Length))
+        {
+            if (Directory.Exists(local) && !roots.Any(r => IsUnder(local, r)))
+            {
+                roots.RemoveAll(r => r != root && IsUnder(r, local));
+                roots.Add(local);
+            }
+        }
+
+        // The open solution's folder inside another working folder: that one covers it.
+        if (roots.Skip(1).FirstOrDefault(r => IsUnder(root, r)) is { } outer)
+        {
+            roots.Remove(outer);
+            roots[0] = outer;
+        }
+
+        return roots;
+    }
 
     public static bool IsUnder(string path, string folder)
     {
@@ -91,7 +142,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     /// <summary>Reads the changes again (<c>tf status</c>) and shows them.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        var status = await Tf.GetStatusAsync(Root, cancellationToken).ConfigureAwait(false);
+        var status = await Tf.GetStatusAsync(Roots, cancellationToken).ConfigureAwait(false);
         Excluded.KeepOnly(status.Pending.Select(c => c.LocalPath));
         Volatile.Write(ref _status, status);
         Publish();
@@ -124,7 +175,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     public async Task AcceptAsync(string message, CancellationToken cancellationToken) => await CheckInAsync(message, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// Checks in the included changes: all of them under <see cref="Root"/> when none is excluded, else the included files
+    /// Checks in the included changes: all of them in <see cref="Roots"/> when none is excluded, else the included files
     /// by name. Returns tf's last line ("Changeset #12 checked in.").
     /// </summary>
     public async Task<string> CheckInAsync(string message, CancellationToken cancellationToken)
@@ -143,7 +194,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
         try
         {
-            return await Tf.CheckInAsync(Root, message, paths, cancellationToken).ConfigureAwait(false);
+            return await Tf.CheckInAsync(Roots, message, paths, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

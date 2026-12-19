@@ -1,0 +1,2 @@
+# Bash runs these on Windows too: no CR.
+*.sh text eol=lf

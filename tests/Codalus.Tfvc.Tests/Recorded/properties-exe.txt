@@ -1,0 +1,74 @@
+Local information:
+  Local path:  C:\src\Contoso\Main\build
+  Server path: $/Contoso/Main/build
+  Changeset:   1204
+  Change:      none
+  Type:        folder
+Server information:
+  Server path:   $/Contoso/Main/build
+  Changeset:     1204
+  Deletion ID:   0
+  Lock:          none
+  Lock owner:
+  Last modified: Monday, November 30, 2026 9:12:40 AM
+  Type:          folder
+
+Local information:
+  Local path:  C:\src\Contoso\Main\src
+  Server path: $/Contoso/Main/src
+  Changeset:   1204
+  Change:      none
+  Type:        folder
+Server information:
+  Server path:   $/Contoso/Main/src
+  Changeset:     1204
+  Deletion ID:   0
+  Lock:          none
+  Lock owner:
+  Last modified: Monday, November 30, 2026 9:12:40 AM
+  Type:          folder
+
+Local information:
+  Local path:  C:\src\Contoso\Main\.gitignore
+  Server path: $/Contoso/Main/.gitignore
+  Changeset:   1101
+  Change:      none
+  Type:        file
+Server information:
+  Server path:   $/Contoso/Main/.gitignore
+  Changeset:     1101
+  Deletion ID:   0
+  Lock:          none
+  Lock owner:
+  Last modified: Tuesday, October 6, 2026 4:02:11 PM
+  Type:          file
+  File type:     utf-8
+  Size:          412
+
+Server information:
+  Server path:   $/Contoso/Main/Contoso.slnx
+  Changeset:     1200
+  Deletion ID:   0
+  Lock:          checkout
+  Lock owner:    John Smith
+  Last modified: Friday, November 27, 2026 11:40:05 AM
+  Type:          file
+  File type:     utf-8
+  Size:          1873
+
+Local information:
+  Local path:  C:\src\Contoso\Main\README.md
+  Server path: $/Contoso/Main/README.md
+  Changeset:   1180
+  Change:      edit
+  Type:        file
+Server information:
+  Server path:   $/Contoso/Main/README.md
+  Changeset:     1204
+  Deletion ID:   0
+  Lock:          none
+  Lock owner:
+  Last modified: Monday, November 30, 2026 9:15:55 AM
+  Type:          file
+  File type:     utf-8
+  Size:          2210
