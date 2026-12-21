@@ -55,7 +55,7 @@ Reading folders, properties, history and shelvesets doesn't wait for the workspa
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies.
+Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
 
 ## Your tf
 
