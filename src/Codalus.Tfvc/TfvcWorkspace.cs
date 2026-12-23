@@ -3,6 +3,9 @@ using Codalus.Tfvc.Tf;
 
 namespace Codalus.Tfvc;
 
+/// <summary>A file in conflict: what tf says conflicts, and the shelveset it came from when an Unshelve left it.</summary>
+internal sealed record TfConflict(string LocalPath, string Description, TfShelveset? Shelveset);
+
 /// <summary>
 /// A TFVC workspace as a source control provider: the Source Control Providers window lists the pending changes of all of
 /// its working folders (Included Changes) and a local workspace's detected ones (Detected Changes), its commit box checks
@@ -26,6 +29,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
     private readonly ISourceControl _sourceControl;
     private TfStatus _status = TfStatus.Empty;
+    private IReadOnlyList<TfConflict> _conflicts = [];
 
     public TfvcWorkspace(TfClient tf, TfWorkspaceInfo info, string root, ISourceControl sourceControl, string dataFolder)
     {
@@ -146,6 +150,32 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         Excluded.KeepOnly(status.Pending.Select(c => c.LocalPath));
         Volatile.Write(ref _status, status);
         Publish();
+    }
+
+    /// <summary>The conflicts read last (<see cref="ReadConflictsAsync"/>): they block a check-in until they're resolved.</summary>
+    public IReadOnlyList<TfConflict> Conflicts => Volatile.Read(ref _conflicts);
+
+    /// <summary>Reads the conflicts again. <paramref name="shelveset"/>: the one just unshelved, which new conflicts come from.</summary>
+    public async Task<IReadOnlyList<TfConflict>> ReadConflictsAsync(CancellationToken cancellationToken, TfShelveset? shelveset = null)
+    {
+        var known = Conflicts;
+        var conflicts = new List<TfConflict>();
+        foreach (var line in await Tf.GetConflictsAsync(Roots, cancellationToken).ConfigureAwait(false))
+        {
+            var path = line.Path.StartsWith('$') ? LocalPathOf(line.Path)
+                : TfOutput.IsRooted(line.Path) ? Path.GetFullPath(line.Path)
+                : Status.Pending.Where(c => Path.GetFileName(c.LocalPath).Equals(line.Path, PathComparison)).Select(c => c.LocalPath).ToList() is [var only] ? only
+                : throw new TfException($"tf reports a conflict in {line.Path}, but not which file it is: resolve it with \"tf resolve\" in a terminal.", line.Path + ": " + line.Description);
+            if (path is not null && !conflicts.Any(c => SamePath(c.LocalPath, path)))
+            {
+                var before = known.FirstOrDefault(c => SamePath(c.LocalPath, path));
+                conflicts.Add(new TfConflict(path, line.Description, before is null ? shelveset : before.Shelveset));
+            }
+        }
+
+        Volatile.Write(ref _conflicts, conflicts);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return conflicts;
     }
 
     /// <summary>Shows the changes read last.</summary>

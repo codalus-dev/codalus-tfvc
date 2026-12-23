@@ -103,17 +103,16 @@ internal sealed partial class SourceControlExplorer
     }
 
     /// <summary>Gets the items (folders with what's in them) at a version: null for the latest.</summary>
-    private async Task<string> GetAsync(TfvcWorkspace workspace, IReadOnlyList<string> items, string? version, bool force, bool overwrite, CancellationToken cancellationToken)
+    private async Task<string?> GetAsync(TfvcWorkspace workspace, IReadOnlyList<string> items, string? version, bool force, bool overwrite, CancellationToken cancellationToken)
     {
         _ = Mapped(workspace, items);
         var what = items.Count == 1 ? NameOf(items[0]) : $"{items.Count} items";
-        var done = await context.Window.WithProgressAsync(
+        var done = await host.Conflicts.GetAsync(
+            workspace,
             version is null ? $"Getting the latest version of {what}" : $"Getting {what}",
-            (_, ct) => workspace.Tf.GetAsync(items, version, recursive: true, force, overwrite, workspace.Root, ct),
-            cancellable: true,
+            ct => workspace.Tf.GetAsync(items, version, recursive: true, force, overwrite, workspace.Root, ct, host.Conflicts.AutoMerge),
             cancellationToken).ConfigureAwait(false);
         await ReloadAsync(_current ?? Root, cancellationToken).ConfigureAwait(false);
-        host.Track(context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Done."), cancellationToken: cancellationToken));
         return done;
     }
 

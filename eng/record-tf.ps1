@@ -30,3 +30,5 @@ function Record([string] $name, [string[]] $arguments) {
 Record 'dir-items-exe.txt' @('dir', $Folder, "/collection:$Collection")
 Record 'properties-exe.txt' @('properties', "$Folder/*", "/collection:$Collection", "/workspace:$Workspace")
 Record 'status-user-detailed.txt' @('status', "$Folder/*", "/collection:$Collection", '/user:*', '/format:detailed')
+# In the workspace's folder, with a conflict or two in it (get while a pending edit's file has a newer version).
+Record 'resolve-preview-exe.txt' @('resolve', '.', '/recursive', '/preview', '/noprompt')

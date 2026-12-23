@@ -112,6 +112,49 @@ internal sealed record TfStatus(IReadOnlyList<TfChange> Pending, IReadOnlyList<T
 internal static partial class TfOutput
 {
     /// <summary>
+    /// <c>tf resolve -preview</c>: a line per conflict, its path (local, server, or a name under a folder's line) and what
+    /// conflicts, <c>path: The item content has changed</c>. Lines that name no item are left out.
+    /// </summary>
+    public static IReadOnlyList<TfConflictLine> ParseConflicts(string text)
+    {
+        var conflicts = new List<TfConflictLine>();
+        string? folder = null;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            var colon = line.IndexOf(": ", StringComparison.Ordinal);
+            if (colon < 0)
+            {
+                folder = line.EndsWith(':') && IsRooted(line) ? line[..^1] : line.Length == 0 ? null : folder;
+                continue;
+            }
+
+            var (path, description) = (line[..colon].Trim(), line[(colon + 2)..].Trim());
+            if (!IsRooted(path))
+            {
+                if (path.StartsWith("TF", StringComparison.Ordinal) && path.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0)
+                {
+                    continue; // an error: "TF10141: …"
+                }
+
+                path = folder is null ? path : folder + (folder.Contains('\\') ? '\\' : '/') + path;
+            }
+
+            if (!conflicts.Any(c => c.Path == path))
+            {
+                conflicts.Add(new TfConflictLine(path, description));
+            }
+        }
+
+        return conflicts;
+    }
+
+    /// <summary>Whether tf wrote a whole path: a server's (<c>$/…</c>), a Unix or a Windows one.</summary>
+    internal static bool IsRooted(string path) =>
+        path.StartsWith("$/", StringComparison.Ordinal) || path.StartsWith('/') || path.StartsWith(@"\\", StringComparison.Ordinal)
+        || (path.Length > 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/');
+
+    /// <summary>
     /// <c>tf workfold &lt;folder&gt;</c>: a <c>Workspace</c> line (tf.exe adds the owner in parentheses), a
     /// <c>Collection</c> (tf.exe) or <c>Server</c> (Team Explorer Everywhere) line, then <c> $/server: local</c> per working
     /// folder, <c>(cloaked)</c> first for cloaked ones. Null when there's no workspace.
@@ -454,3 +497,6 @@ internal static partial class TfOutput
     [GeneratedRegex(@"^\d+ item\(s\)$")]
     private static partial Regex ItemCount();
 }
+
+/// <summary>A conflict as <c>tf resolve -preview</c> lists it: the path as tf wrote it, and what conflicts.</summary>
+internal sealed record TfConflictLine(string Path, string Description);

@@ -10,6 +10,6 @@ The maintainer's plan of 2026-12-21: the README's **Not yet** list, one minor ve
 
 ## Open questions, settled before each version
 
-- **0.3**: does the IDE's plugin API open its merge editor (three versions, a result)? If not, the API comes first, in the IDE release before the plugin's (and the manifest's `engines` and the package reference move together).
+- **0.3** (settled 2026-12-23: plugin API 1.8.0's `ShowMergeEditorAsync`, in Codalus IDE 1.6; conflicts whose changes don't overlap are merged after a get, with `tfvc.autoMerge` to turn it off): does the IDE's plugin API open its merge editor (three versions, a result)? If not, the API comes first, in the IDE release before the plugin's (and the manifest's `engines` and the package reference move together).
 - **0.4**: which branch operations Team Explorer Everywhere's `tf` and `tf.exe` both offer, and what the plugin does where only one does.
 - **0.5**: how work items are found and associated without the plugin signing in itself (tf's own sign-in only), and which check-in policies tf evaluates on the client.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+Needs Codalus IDE 1.6 or later (plugin API 1.8.0).
+
+- **Resolve Conflicts**, a page of Team Explorer as in the classic IDE: the files that changed both here and on the server, after a get or an unshelve. **Merge in Merge Editor** (or a double-click) merges one in the IDE's merge editor, over the version your change is based on, and saves the text you accept in the file's own encoding; **Take Server Version…** and **Keep Local Version** take a whole file; **Auto-Resolve All** has tf merge those whose changes don't overlap. Actions → Resolve Conflicts…, a link on Pending Changes while there are conflicts, and TFVC: Resolve Conflicts open it.
+- **Get Latest Version and Unshelve merge what doesn't overlap by themselves** (`tfvc.autoMerge`, on by default), say how many files they merged, and lead to the rest with a **Resolve Conflicts** button instead of failing. So does a check-in tf refuses because of conflicts.
+- **Compare with files that aren't UTF-8**: with `tf.exe`, a server version in a legacy encoding no longer shows replacement characters.
+
 ## 0.2.0
 
 Needs Codalus IDE 1.4 or later (plugin API 1.7.0).

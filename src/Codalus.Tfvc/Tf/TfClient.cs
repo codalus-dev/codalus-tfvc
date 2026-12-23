@@ -175,9 +175,9 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     /// <c>D2026-12-01</c>, <c>LBuild1</c>, <c>W</c>); <paramref name="force"/> gets every file again, and
     /// <paramref name="overwrite"/> replaces writable files that aren't checked out. Returns tf's last line.
     /// </summary>
-    public async Task<string> GetAsync(IReadOnlyList<string> items, string? version, bool recursive, bool force, bool overwrite, string? workingFolder, CancellationToken cancellationToken)
+    public async Task<string> GetAsync(IReadOnlyList<string> items, string? version, bool recursive, bool force, bool overwrite, string? workingFolder, CancellationToken cancellationToken, bool autoResolve = true)
     {
-        List<string> args = ["get", "-noprompt"];
+        List<string> args = ["get", "-noprompt", .. NoAutoResolve(autoResolve)];
         if (version is not null)
         {
             args.Add("-version:" + version);
@@ -367,11 +367,47 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     /// <exception cref="TfException">tf failed, or got only part (conflicts: 1).</exception>
     public Task<string> GetLatestAsync(string root, CancellationToken cancellationToken) => GetLatestAsync([root], cancellationToken);
 
-    /// <summary>Gets the latest version of everything under each of <paramref name="roots"/>; returns tf's last line.</summary>
-    public async Task<string> GetLatestAsync(IReadOnlyList<string> roots, CancellationToken cancellationToken)
+    /// <summary>
+    /// Gets the latest version of everything under each of <paramref name="roots"/>; returns tf's last line.
+    /// <paramref name="autoResolve"/> false leaves every conflict to the user (<see cref="NoAutoResolve"/>).
+    /// </summary>
+    public async Task<string> GetLatestAsync(IReadOnlyList<string> roots, CancellationToken cancellationToken, bool autoResolve = true)
     {
-        var result = await RunAsync(roots[0], cancellationToken, ["get", .. roots, "-recursive", "-noprompt"]).ConfigureAwait(false);
+        var result = await RunAsync(roots[0], cancellationToken, ["get", .. roots, "-recursive", "-noprompt", .. NoAutoResolve(autoResolve)]).ConfigureAwait(false);
         return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Get Latest", result);
+    }
+
+    /// <summary>tf.exe's get merges what it can by itself unless told not to; Team Explorer Everywhere's option isn't documented, so it isn't passed.</summary>
+    private string[] NoAutoResolve(bool autoResolve) => autoResolve || tool.Flavor != TfFlavor.Exe ? [] : ["-noautoresolve"];
+
+    /// <summary>The conflicts under each of <paramref name="roots"/> (<c>tf resolve -preview</c>, which changes nothing).</summary>
+    public async Task<IReadOnlyList<TfConflictLine>> GetConflictsAsync(IReadOnlyList<string> roots, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(roots[0], cancellationToken, ["resolve", .. roots, "-recursive", "-preview", "-noprompt"]).ConfigureAwait(false);
+        var conflicts = TfOutput.ParseConflicts(result.Output + "\n" + result.Error);
+        if (NeedsSignIn(result) || (conflicts.Count == 0 && result.ExitCode is not (0 or 1)))
+        {
+            throw Failure("Reading the conflicts", result);
+        }
+
+        return conflicts;
+    }
+
+    /// <summary>Resolves the conflicts of <paramref name="paths"/>: <c>TakeTheirs</c> or <c>KeepYours</c>.</summary>
+    public async Task ResolveAsync(IReadOnlyList<string> paths, string how, CancellationToken cancellationToken) =>
+        Expect("Resolving the conflict", await RunAsync(Folder(paths), cancellationToken, ["resolve", "-auto:" + how, "-noprompt", .. paths]).ConfigureAwait(false));
+
+    /// <summary>
+    /// Merges the conflicts under <paramref name="roots"/> whose changes don't overlap (<c>-auto:AutoMerge</c>). tf leaves
+    /// the others, and its exit code doesn't tell which: read the conflicts again.
+    /// </summary>
+    public async Task AutoMergeAsync(IReadOnlyList<string> roots, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(roots[0], cancellationToken, ["resolve", .. roots, "-recursive", "-auto:AutoMerge", "-noprompt"]).ConfigureAwait(false);
+        if (NeedsSignIn(result))
+        {
+            throw Failure("Merging the conflicts", result);
+        }
     }
 
     /// <summary>Checks the files out; <paramref name="lockType"/> <c>none</c>, <c>checkin</c> or <c>checkout</c> sets a lock, null keeps any.</summary>
@@ -506,8 +542,7 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
                 throw Failure(operation, result);
             }
 
-            using var reader = new StreamReader(copy, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
-            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            return FileText.Decode(await File.ReadAllBytesAsync(copy, cancellationToken).ConfigureAwait(false)).Text;
         }
         finally
         {

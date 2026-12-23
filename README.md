@@ -2,7 +2,7 @@
 
 A [Codalus IDE](https://github.com/codalus-dev/codalus-ide) plugin for TFVC (Team Foundation Version Control), on Azure DevOps Services and Azure DevOps Server. It works through **your own tf command-line client**, on Windows, macOS and Linux, and signs in with the credentials tf already keeps.
 
-It needs Codalus IDE 1.4 or later (plugin API 1.7.0). Install it from the Plugin Gallery.
+It needs Codalus IDE 1.6 or later (plugin API 1.8.0). Install it from the Plugin Gallery.
 
 ## What it does
 
@@ -41,6 +41,15 @@ The same changes are in the IDE's shared **Source Control Providers** window, wi
 - Confirmations (Undo, Delete Shelveset, Remove Workspace) are the IDE's modal dialogs.
 - **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
 
+### Resolving conflicts
+
+A file has a conflict when you and someone else changed it since you got it, and tf won't check it in until it's resolved. **Get Latest Version** and **Unshelve** merge the files whose changes don't overlap by themselves (tf's own merge; turn it off with `tfvc.autoMerge`), and a notification leads to the rest with **Resolve Conflicts**. The page is also in Pending Changes' **Actions**, behind a link there while there are conflicts, and in the command palette (TFVC: Resolve Conflicts).
+
+- **Merge in Merge Editor** (or double-click the file) opens the IDE's merge editor on your version and the server's (or the shelved one), over the version your change is based on. **Accept Merge** saves the text to the file, in its encoding, and resolves the conflict; closing the tab leaves it. Save the file first if it has unsaved edits: the merge is of the file on disk.
+- **Take Server Version…** replaces your edits with the server's version, after asking. **Keep Local Version** keeps the file as you have it: checking it in then replaces the server's changes.
+- **Auto-Resolve All** has tf merge the files whose changes don't overlap.
+- The merge editor takes text files with an edit on both sides. A conflict of a rename, a delete, an add or a binary file takes one of the versions, and a conflict that something else left (a `tf merge` in a terminal) is resolved with `tf resolve`.
+
 ### Source Control Explorer
 
 **Source Control Explorer** (View → Other Windows, Team Explorer's Home, or TFVC: Source Control Explorer) opens in a document tab, at the open solution's server folder, as the classic IDE's:
@@ -55,7 +64,7 @@ Reading folders, properties, history and shelvesets doesn't wait for the workspa
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: branching and merging, resolving conflicts (Get Latest says when there are some: resolve them with `tf resolve`), work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
+Not yet: branching and merging, work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
 
 ## Your tf
 
@@ -89,6 +98,7 @@ When tf isn't signed in (TF30063, TF400813), the plugin doesn't wait on a prompt
 | `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
 | `tfvc.editing` | `checkOut` | Editing a read-only file of a server workspace: `checkOut` (automatically), `prompt` (the Check Out dialog) or `nothing`. |
 | `tfvc.saving` | `checkOut` | Saving one: `checkOut`, `prompt`, or `saveAs` (another file). |
+| `tfvc.autoMerge` | `true` | After Get Latest Version or Unshelve, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you. Team Explorer Everywhere's `tf get` may still merge some by itself. |
 | `tfvc.allowEditingCheckedIn` | `true` | Keep your edits of a file that isn't checked out in the editor until you save. Off: it can't be edited. |
 
 ## Building and testing

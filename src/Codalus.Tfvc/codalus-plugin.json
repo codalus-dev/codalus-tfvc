@@ -1,11 +1,11 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve and compare, through your own tf command-line client.",
   "engines": {
-    "codalus": "^1.7.0"
+    "codalus": "^1.8.0"
   },
   "entry": {
     "runtime": "dotnet",
@@ -62,6 +62,26 @@
       {
         "id": "tfvc.getLatest",
         "title": "Get Latest Version",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.resolveConflicts",
+        "title": "Resolve Conflicts",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.conflict.merge",
+        "title": "Merge in Merge Editor",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.conflict.takeServer",
+        "title": "Take Server Version…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.conflict.keepLocal",
+        "title": "Keep Local Version",
         "category": "TFVC"
       },
       {
@@ -214,6 +234,18 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "tfvc.conflict.merge",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.conflict.takeServer",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.conflict.keepLocal",
+          "when": "false"
+        },
         {
           "command": "tfvc.checkOut",
           "when": "false"
@@ -398,6 +430,24 @@
         }
       ],
       "view/row": [
+        {
+          "command": "tfvc.conflict.merge",
+          "group": "1_resolve",
+          "order": 1,
+          "when": "view == tfvc.teamExplorer && viewTable == conflicts"
+        },
+        {
+          "command": "tfvc.conflict.takeServer",
+          "group": "1_resolve",
+          "order": 2,
+          "when": "view == tfvc.teamExplorer && viewTable == conflicts"
+        },
+        {
+          "command": "tfvc.conflict.keepLocal",
+          "group": "1_resolve",
+          "order": 3,
+          "when": "view == tfvc.teamExplorer && viewTable == conflicts"
+        },
         {
           "command": "tfvc.compare",
           "group": "1_compare",
@@ -605,6 +655,11 @@
           ],
           "default": "checkOut",
           "description": "Saving a file of a server workspace that isn't checked out (it's read-only) checks it out, asks, or saves it as another file."
+        },
+        "tfvc.autoMerge": {
+          "type": "boolean",
+          "default": true,
+          "description": "After Get Latest Version or Unshelve, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you, on Team Explorer's Resolve Conflicts page."
         },
         "tfvc.allowEditingCheckedIn": {
           "type": "boolean",

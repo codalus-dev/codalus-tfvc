@@ -8,11 +8,12 @@
 #   tf workspaces …           workspaces-clc.txt
 #   tf workfold <folder>      workfold-clc.txt, the folder mapped to $/Contoso/Main
 #   tf status <folder> …      status-xml.txt, the changes under that folder
+#   tf resolve <folder> … -preview   resolve-preview.txt, two conflicts (Resolve Conflicts; resolving them fails)
 #   tf dir $/Contoso/Main …   dir-items-exe.txt, its folders and files (the Source Control Explorer)
 #   tf properties … $/Contoso/Main/*         properties-exe.txt
 #   tf status … -user:* … $/Contoso/Main/*   status-xml.txt, everyone's changes there
 #
-# The last three are stand-ins written from tf's documented formats, not yet recorded (Recorded/README.md); other
+# The last four are stand-ins written from tf's documented formats, not yet recorded (Recorded/README.md); other
 # folders of the explorer show its error state.
 #
 # Every other command fails, as tf does, with a message that says it isn't recorded: a check-in, a shelve or a get
@@ -61,6 +62,11 @@ case "${1:-}" in
   workfold)
     if [ "$#" -eq 2 ] && [ -n "$folder" ]; then replay workfold-clc.txt; else
       echo "stand-in tf: 'tf $*' isn't recorded (only 'tf workfold <folder>' is)" >&2
+      exit 100
+    fi ;;
+  resolve)
+    if [ -n "$folder" ] && has -preview "$@"; then replay resolve-preview.txt; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf resolve <folder> … -preview' is)" >&2
       exit 100
     fi ;;
   status)

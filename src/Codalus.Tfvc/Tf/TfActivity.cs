@@ -68,6 +68,8 @@ internal sealed class TfActivity
             "status" => "Reading the pending changes",
             "checkin" => "Checking in",
             "get" => "Getting files",
+            "resolve" when args.Contains("-preview") => "Looking for conflicts",
+            "resolve" => "Resolving conflicts",
             "checkout" => "Checking out",
             "undo" => "Undoing changes",
             "add" => "Adding",

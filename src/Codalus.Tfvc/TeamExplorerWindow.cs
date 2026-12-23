@@ -28,6 +28,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
     public const string DetectedTable = "detected";
     public const string ShelvesetsTable = "shelvesets";
     public const string ShelvedTable = "shelved";
+    public const string ConflictsTable = "conflicts";
     public const string FolderPrefix = "folder:";
 
     internal enum Page
@@ -39,7 +40,11 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         Shelve,
         Shelvesets,
         Shelveset,
+        Conflicts,
     }
+
+    /// <summary>A conflict's resolutions: the page's buttons, and its row menu's <c>tfvc.conflict.*</c> commands.</summary>
+    public static readonly string[] ConflictActions = ["merge", "takeServer", "keepLocal"];
 
     private readonly Dictionary<string, List<string>> _selected = new(StringComparer.Ordinal);
     private readonly HashSet<string> _running = new(StringComparer.Ordinal);
@@ -251,6 +256,18 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("promoteAll", "click") when Workspace is { } current:
                 await PromoteAsync([.. current.Status.Detected.Select(c => c.LocalPath)], cancellationToken).ConfigureAwait(false);
                 break;
+            case ("conflicts", "click"):
+                await context.Commands.ExecuteAsync("tfvc.resolveConflicts", cancellationToken).ConfigureAwait(false);
+                break;
+            case ("autoResolve", "click") when Workspace is { } current:
+                await host.Conflicts.AutoResolveAsync(current, cancellationToken).ConfigureAwait(false);
+                break;
+            case ("merge" or "takeServer" or "keepLocal", "click"):
+                await ResolveAsync(e.ElementId, Selected(ConflictsTable), cancellationToken).ConfigureAwait(false);
+                break;
+            case (ConflictsTable, "activate") when e.Value is { } conflict:
+                await ResolveAsync("merge", [conflict], cancellationToken).ConfigureAwait(false);
+                break;
             case ("shelve", "click"):
                 Show(Page.Shelve);
                 break;
@@ -280,7 +297,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("deleteShelveset", "click") when _shelveset is { } shelveset:
                 await DeleteShelvesetAsync(shelveset, cancellationToken).ConfigureAwait(false);
                 break;
-            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable, "select"):
+            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable or ConflictsTable, "select"):
                 lock (_lock)
                 {
                     _selected[e.ElementId] = [.. (e.Value ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
@@ -326,6 +343,33 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         return [.. paths.Distinct(ExcludedChanges.PathComparer)];
     }
 
+    /// <summary>Resolves the conflicts of <paramref name="paths"/>; with none selected, the only one there is.</summary>
+    public async Task ResolveAsync(string action, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        if (Workspace is not { } current)
+        {
+            return;
+        }
+
+        List<TfConflict> conflicts = [.. current.Conflicts.Where(c => paths.Contains(c.LocalPath, ExcludedChanges.PathComparer))];
+        if (conflicts.Count == 0)
+        {
+            conflicts = current.Conflicts is [var only] ? [only] : throw new TfvcMessage(current.Conflicts.Count == 0 ? "There are no conflicts." : "Select the files to resolve first.");
+        }
+
+        if (action != "merge")
+        {
+            await host.Conflicts.TakeAsync(current, [.. conflicts.Select(c => c.LocalPath)], action == "takeServer", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Each waits for its merge editor, so the page stays usable meanwhile.
+        foreach (var conflict in conflicts)
+        {
+            host.Run(ct => host.Conflicts.MergeAsync(current, conflict, ct));
+        }
+    }
+
     public async Task OpenShelvesetAsync(string spec, CancellationToken cancellationToken)
     {
         if (Workspace is not { } current || _shelvesets.FirstOrDefault(s => s.Spec == spec) is not { } shelveset)
@@ -345,14 +389,43 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             return;
         }
 
-        await context.Window.WithProgressAsync($"Unshelving {shelveset.Name}", async (_, ct) =>
+        TfException? failure = null;
+        try
         {
-            await current.Tf.UnshelveAsync(current.Root, shelveset, ct).ConfigureAwait(false);
-            return true;
-        }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await context.Window.WithProgressAsync($"Unshelving {shelveset.Name}", async (_, ct) =>
+            {
+                await current.Tf.UnshelveAsync(current.Root, shelveset, ct).ConfigureAwait(false);
+                return true;
+            }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException ex) when (!ex.SignIn)
+        {
+            failure = ex; // conflicts, or something else: the same exit code
+        }
+
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        bool left;
+        try
+        {
+            left = await host.Conflicts.AfterUnshelveAsync(current, shelveset, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException) when (failure is not null)
+        {
+            throw failure;
+        }
+
+        if (failure is not null && !left)
+        {
+            throw failure;
+        }
+
         Current = Page.Pending;
         Render();
+        if (left)
+        {
+            return;
+        }
+
         await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -554,6 +627,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             Page.Shelve => "Shelve",
             Page.Shelvesets => "Find Shelvesets",
             Page.Shelveset => "Shelveset Details",
+            Page.Conflicts => "Resolve Conflicts",
             _ => "Pending Changes",
         };
         var navigation = ViewNode.Toolbar(
@@ -651,6 +725,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             Page.Promote => PromotePage(current),
             Page.Shelve => ShelvePage(current),
             Page.Shelvesets => ShelvesetsPage(),
+            Page.Conflicts => ConflictsPage(current),
             Page.Shelveset when _shelveset is { } shelveset => ShelvesetPage(current, shelveset),
             _ => PendingPage(current),
         };
@@ -678,11 +753,15 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
                     "Actions",
                     ViewNode.Button("getLatest", "Get Latest Version"),
                     ViewNode.Button("refresh", "Refresh"),
+                    ViewNode.Button("conflicts", "Resolve Conflicts…"),
                     ViewNode.Separator(),
                     ViewNode.Button("undoAll", "Undo All…") with { Disabled = current.Status.Pending.Count == 0 },
                     ViewNode.Separator(),
                     ViewNode.Button("connect", "Connect to TFVC Workspace…"),
                     ViewNode.Button("manageWorkspaces", "Manage Workspaces…")) with { Style = "link" }),
+            .. current.Conflicts.Count > 0
+                ? [ViewNode.Row(ViewNode.Label(current.Conflicts.Count == 1 ? "1 file has a conflict: resolve it before you check in." : $"{current.Conflicts.Count} files have conflicts: resolve them before you check in.", "error"), ViewNode.Link("conflicts", "Resolve Conflicts"))]
+                : Array.Empty<ViewNode>(),
             ViewNode.Heading("Comment"),
             ViewNode.TextArea("comment:" + Generation, comment, "Enter a check-in comment (Ctrl+Enter checks in)"),
             ViewNode.Heading($"Included Changes ({included.Count})"),
@@ -709,6 +788,45 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 
         return ViewNode.Stack([.. children]);
     }
+
+    /// <summary>
+    /// The classic IDE's Resolve Conflicts page: the files in conflict with what tf says conflicts, and what to do with the
+    /// selected ones. A double-click merges.
+    /// </summary>
+    private ViewNode ConflictsPage(TfvcWorkspace current)
+    {
+        var conflicts = current.Conflicts;
+        var none = conflicts.Count == 0;
+        List<string> selected;
+        lock (_lock)
+        {
+            selected = _selected.GetValueOrDefault(ConflictsTable) ?? [];
+        }
+
+        return ViewNode.Stack(
+            ViewNode.Heading($"Conflicts ({conflicts.Count})"),
+            ViewNode.Label(
+                none ? "No conflicts." : "Files that changed on both sides since you got them. They can't be checked in until they're resolved.",
+                "muted"),
+            none ? ViewNode.Stack() : ViewNode.Tree(ConflictsTable, [.. conflicts.OrderBy(c => c.LocalPath, StringComparer.OrdinalIgnoreCase).Select(c => ViewNode.TreeItem(c.LocalPath, Path.GetFileName(c.LocalPath)) with
+            {
+                Icon = "file:" + Path.GetFileName(c.LocalPath),
+                Description = string.Join(" · ", new[] { Relative(current.Root, Path.GetDirectoryName(c.LocalPath) ?? string.Empty), c.Shelveset is { } s ? "from the shelveset " + s.Name : null, Reason(c) }.Where(t => !string.IsNullOrEmpty(t))),
+                Context = "conflict",
+            })]) with { MultiSelect = true, Value = string.Join('\n', selected) },
+            ViewNode.Row(
+                ViewNode.Button("merge", "Merge in Merge Editor", primary: true) with { Disabled = none },
+                ViewNode.Button("takeServer", "Take Server Version…") with { Disabled = none },
+                ViewNode.Button("keepLocal", "Keep Local Version") with { Disabled = none }),
+            ViewNode.Row(
+                ViewNode.Link("autoResolve", "Auto-Resolve All") with { Disabled = none },
+                ViewNode.Link("getLatest", "Get Latest Version"),
+                ViewNode.Link("back", "Back to Pending Changes")));
+    }
+
+    /// <summary>What tf says conflicts, unless it's the ordinary case the page explains (both sides edited the text): a long row would scroll sideways.</summary>
+    private static string? Reason(TfConflict conflict) =>
+        conflict.Description.StartsWith("The item content has changed", StringComparison.OrdinalIgnoreCase) ? null : conflict.Description.TrimEnd('.');
 
     private ViewNode PromotePage(TfvcWorkspace current)
     {

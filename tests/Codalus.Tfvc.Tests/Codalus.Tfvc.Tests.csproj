@@ -9,7 +9,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Codalus.Plugins.Testing" Version="1.7.0" />
+    <PackageReference Include="Codalus.Plugins.Testing" Version="1.8.0" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
     <Using Include="Xunit" />
   </ItemGroup>

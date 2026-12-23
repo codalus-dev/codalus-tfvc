@@ -27,3 +27,5 @@ replacements=("$@")
 record dir-items-clc.txt dir "$folder" "-collection:$collection"
 record properties-clc.txt properties "$folder/*" "-collection:$collection" "-workspace:$workspace"
 record status-user-clc.txt status "$folder/*" "-collection:$collection" -user:'*' -format:xml
+# In the workspace's folder, with a conflict or two in it (get while a pending edit's file has a newer version).
+record resolve-preview.txt resolve . -recursive -preview -noprompt
