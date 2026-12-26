@@ -806,7 +806,9 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         return ViewNode.Stack(
             ViewNode.Heading($"Conflicts ({conflicts.Count})"),
             ViewNode.Label(
-                none ? "No conflicts." : "Files that changed on both sides since you got them. They can't be checked in until they're resolved.",
+                none ? "No conflicts."
+                    : conflicts.Any(c => c.Merge is not null) ? "Files that changed both here and in the branch you merged (its version is the server version here). They can't be checked in until they're resolved."
+                    : "Files that changed on both sides since you got them. They can't be checked in until they're resolved.",
                 "muted"),
             none ? ViewNode.Stack() : ViewNode.Tree(ConflictsTable, [.. conflicts.OrderBy(c => c.LocalPath, StringComparer.OrdinalIgnoreCase).Select(c => ViewNode.TreeItem(c.LocalPath, Path.GetFileName(c.LocalPath)) with
             {

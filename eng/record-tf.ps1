@@ -9,6 +9,8 @@ param(
     [Parameter(Mandatory)][string] $Collection,
     [Parameter(Mandatory)][string] $Workspace,
     [Parameter(Mandatory)][string] $Folder,
+    # A branch of $Folder that has changesets $Folder doesn't, for the merge's recordings.
+    [string] $Branch,
     [hashtable] $Replace = @{},
     [string] $Tf = 'tf.exe'
 )
@@ -32,3 +34,8 @@ Record 'properties-exe.txt' @('properties', "$Folder/*", "/collection:$Collectio
 Record 'status-user-detailed.txt' @('status', "$Folder/*", "/collection:$Collection", '/user:*', '/format:detailed')
 # In the workspace's folder, with a conflict or two in it (get while a pending edit's file has a newer version).
 Record 'resolve-preview-exe.txt' @('resolve', '.', '/recursive', '/preview', '/noprompt')
+Record 'branches-exe.txt' @('branches', $Folder, "/collection:$Collection")
+if ($Branch) {
+    Record 'merge-candidate-exe.txt' @('merge', '/candidate', '/recursive', '/noprompt', $Branch, $Folder)
+    Record 'history-range-exe.txt' @('history', $Branch, "/collection:$Collection", '/recursive', '/noprompt', '/format:brief', '/stopafter:25')
+}

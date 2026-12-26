@@ -1,0 +1,6 @@
+$/Contoso/Trunk
+>>	$/Contoso/Main	Branched from version 1002 <<
+		$/Contoso/Release 1.0	Branched from version 1100
+			$/Contoso/Hotfix	Branched from version 1120
+		$/Contoso/Dev	Branched from version 1150
+	$/Contoso/Old	Branched from version 1003

@@ -377,6 +377,67 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Get Latest", result);
     }
 
+    /// <summary>
+    /// Branches an item (<c>tf branch</c>), a folder with what's in it: pending changes in the target, which must be mapped.
+    /// <paramref name="version"/> null for the latest; <paramref name="download"/> false leaves the new files on the server.
+    /// </summary>
+    public async Task BranchAsync(string source, string target, string? version, bool download, string workingFolder, CancellationToken cancellationToken)
+    {
+        List<string> args = ["branch", source, target, "-noprompt"];
+        if (version is not null)
+        {
+            args.Add("-version:" + version);
+        }
+
+        if (!download)
+        {
+            args.Add("-noget");
+        }
+
+        Expect("Branch", await RunAsync(workingFolder, cancellationToken, [.. args]).ConfigureAwait(false));
+    }
+
+    /// <summary>The branches an item was branched from and to (<c>tf branches</c>), as a tree in tf's order; none when it was never branched.</summary>
+    public async Task<IReadOnlyList<TfBranch>> GetBranchesAsync(string? collection, string serverPath, string workingFolder, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(workingFolder, cancellationToken, ["branches", serverPath, .. Where(collection)]).ConfigureAwait(false);
+        return result.ExitCode is 0 or 1 && !NeedsSignIn(result) ? TfOutput.ParseBranches(result.Output) : throw Failure("Reading the branches", result);
+    }
+
+    /// <summary>
+    /// The changesets of <paramref name="source"/> that <paramref name="target"/> doesn't have (<c>tf merge -candidate</c>),
+    /// the oldest first, with their comments when the history has them.
+    /// </summary>
+    public async Task<IReadOnlyList<TfCandidate>> GetMergeCandidatesAsync(string? collection, string source, string target, bool baseless, string workingFolder, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(workingFolder, cancellationToken, ["merge", "-candidate", "-recursive", "-noprompt", .. Baseless(baseless), source, target]).ConfigureAwait(false);
+        var candidates = TfOutput.ParseCandidates(result.Output);
+        if (candidates.Count == 0)
+        {
+            // Nothing to merge may be tf's partial success (1), with nothing on its error output.
+            return result.ExitCode == 0 || (result.ExitCode == 1 && result.Error.Trim().Length == 0 && !NeedsSignIn(result)) ? [] : throw Failure("Looking for changesets to merge", result);
+        }
+
+        // tf's candidates have no comment: the source's history has.
+        var range = $"-version:C{candidates[0].Changeset}~C{candidates[^1].Changeset}";
+        var history = await ReadAsync(workingFolder, cancellationToken, ["history", source, .. Where(collection), "-recursive", "-noprompt", "-format:brief", range]).ConfigureAwait(false);
+        var comments = history.ExitCode == 0 ? TfOutput.ParseComments(history.Output) : new Dictionary<int, string>();
+        return [.. candidates.Select(c => c with { Comment = comments.GetValueOrDefault(c.Changeset, string.Empty) })];
+    }
+
+    /// <summary>
+    /// Merges <paramref name="source"/> into <paramref name="target"/> (<c>tf merge</c>): pending changes in the target.
+    /// <paramref name="version"/> is a versionspec (every unmerged change up to it) or a range (<c>C4~C6</c>: only those).
+    /// Returns what tf wrote.
+    /// </summary>
+    public async Task<string> MergeAsync(string source, string target, string version, bool baseless, string workingFolder, CancellationToken cancellationToken)
+    {
+        var result = await RunAsync(workingFolder, cancellationToken, ["merge", "-recursive", "-noprompt", "-version:" + version, .. Baseless(baseless), source, target]).ConfigureAwait(false);
+        return result.ExitCode == 0 ? result.Output : throw Failure("Merge", result);
+    }
+
+    private static string[] Baseless(bool baseless) => baseless ? ["-baseless"] : [];
+
     /// <summary>tf.exe's get merges what it can by itself unless told not to; Team Explorer Everywhere's option isn't documented, so it isn't passed.</summary>
     private string[] NoAutoResolve(bool autoResolve) => autoResolve || tool.Flavor != TfFlavor.Exe ? [] : ["-noautoresolve"];
 

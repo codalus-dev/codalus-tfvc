@@ -52,6 +52,13 @@ internal sealed partial class SourceControlExplorer
             case "properties":
                 await PropertiesAsync(workspace, items[0], cancellationToken).ConfigureAwait(false);
                 return null;
+            case "branch":
+                return await BranchAsync(workspace, items[0], cancellationToken).ConfigureAwait(false);
+            case "merge":
+                return await MergeAsync(workspace, items[0], cancellationToken).ConfigureAwait(false);
+            case "hierarchy":
+                await HierarchyAsync(workspace, items[0], cancellationToken).ConfigureAwait(false);
+                return null;
             case "newFolder":
                 return await NewFolderAsync(workspace, FolderOf(items[0]), cancellationToken).ConfigureAwait(false);
             case "addItems":
@@ -116,13 +123,31 @@ internal sealed partial class SourceControlExplorer
         return done;
     }
 
+    private const string VersionHint = "A changeset number, a date (2026-12-01) or a label";
+
+    private static readonly string[] VersionKinds = ["Latest Version", "Changeset", "Date", "Label", "Workspace Version"];
+
+    /// <summary>tf's versionspec of a version the user picked by its kind; null when its value is missing.</summary>
+    private static string? VersionSpec(string kind, string? text)
+    {
+        var value = text?.Trim() ?? string.Empty;
+        return kind switch
+        {
+            "Latest Version" => "T",
+            "Workspace Version" => "W",
+            _ when value.Length == 0 => null,
+            "Date" => "D" + value,
+            "Label" => "L" + value,
+            _ => value.TrimStart('C', 'c') is { Length: > 0 } changeset ? "C" + changeset : null,
+        };
+    }
+
     /// <summary>
     /// Get Specific Version…, as the classic IDE's dialog: a version by changeset, date, label, the workspace's or the latest,
     /// and whether writable files and files that are up to date are got again.
     /// </summary>
     private async Task<string?> GetSpecificVersionAsync(TfvcWorkspace workspace, IReadOnlyList<string> items, CancellationToken cancellationToken)
     {
-        string[] kinds = ["Latest Version", "Changeset", "Date", "Label", "Workspace Version"];
         var result = await context.Window.ShowDialogAsync(
             new DialogOptions(
                 "tfvc.getSpecificVersion",
@@ -130,8 +155,8 @@ internal sealed partial class SourceControlExplorer
                 ViewNode.Stack(
                     ViewNode.Label(items.Count == 1 ? items[0] : $"{items.Count} items"),
                     ViewNode.Label("Version"),
-                    ViewNode.Dropdown("kind", kinds, kinds[1]),
-                    ViewNode.TextBox("version", null, "A changeset number, a date (2026-12-01) or a label"),
+                    ViewNode.Dropdown("kind", VersionKinds, VersionKinds[1]),
+                    ViewNode.TextBox("version", null, VersionHint),
                     ViewNode.CheckBox("overwrite", "Overwrite writable files that are not checked out", false),
                     ViewNode.CheckBox("force", "Overwrite all files even if the local version matches the specified version", false)))
             {
@@ -143,20 +168,7 @@ internal sealed partial class SourceControlExplorer
             return null;
         }
 
-        var value = result.Value("version")?.Trim() ?? string.Empty;
-        var spec = (result.Value("kind") ?? kinds[1]) switch
-        {
-            "Latest Version" => "T",
-            "Workspace Version" => "W",
-            "Date" => "D" + value,
-            "Label" => "L" + value,
-            _ => "C" + value.TrimStart('C', 'c'),
-        };
-        if (spec is "C" or "D" or "L")
-        {
-            throw new TfvcMessage("Enter the version to get.");
-        }
-
+        var spec = VersionSpec(result.Value("kind") ?? VersionKinds[1], result.Value("version")) ?? throw new TfvcMessage("Enter the version to get.");
         return await GetAsync(workspace, items, spec, result.IsChecked("force"), result.IsChecked("overwrite"), cancellationToken).ConfigureAwait(false);
     }
 

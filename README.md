@@ -48,7 +48,7 @@ A file has a conflict when you and someone else changed it since you got it, and
 - **Merge in Merge Editor** (or double-click the file) opens the IDE's merge editor on your version and the server's (or the shelved one), over the version your change is based on. **Accept Merge** saves the text to the file, in its encoding, and resolves the conflict; closing the tab leaves it. Save the file first if it has unsaved edits: the merge is of the file on disk.
 - **Take Server Version…** replaces your edits with the server's version, after asking. **Keep Local Version** keeps the file as you have it: checking it in then replaces the server's changes.
 - **Auto-Resolve All** has tf merge the files whose changes don't overlap.
-- The merge editor takes text files with an edit on both sides. A conflict of a rename, a delete, an add or a binary file takes one of the versions, and a conflict that something else left (a `tf merge` in a terminal) is resolved with `tf resolve`.
+- The merge editor takes text files with an edit on both sides. A conflict of a rename, a delete, an add or a binary file takes one of the versions, and a conflict that something else left (a `tf merge` in a terminal) is resolved with `tf resolve`. A branch merge's conflicts are under [Branching and merging](#branching-and-merging).
 
 ### Source Control Explorer
 
@@ -59,12 +59,23 @@ A file has a conflict when you and someone else changed it since you got it, and
 - **Source location** takes a server path to go to; the **Workspace** drop-down switches the workspace.
 - The toolbar and an item's right-click menu: **Refresh**, **New Folder…**, **Add Items to Folder…** (the files and folders in its local folder that the server doesn't have, to check), **Get Latest Version**, **Check Out for Edit**, **Check In Pending Changes…** (Team Explorer's Pending Changes), **Undo Pending Changes…**, **Compare with Latest Version** and **View History**, and under **Advanced**: **Get Specific Version…** (a changeset, a date, a label or the workspace's version, and whether to overwrite writable files or get every file again), **Map to Local Folder…**, **Open**, **Rename…**, **Delete…**, **Cloak**, **Decloak** and **Properties…**.
 
+### Branching and merging
+
+**Branching and Merging** in the Source Control Explorer's toolbar, and an item's right-click menu:
+
+- **Branch…** copies a folder or a file, with its history, to a new server path: from the latest version, a changeset, a date, a label or the workspace's version. The target must be mapped (or in a mapped folder), and **Download the target item to your workspace** gets its files too. The branch is a pending change: check it in to create it on the server.
+- **Merge…** is the classic IDE's merge wizard in one dialog. Pick the source and the target (the branches tf knows as the source's parent and children are offered), then **All changes up to a specific version** or **Selected changesets**: the ones the target doesn't have, with their comments, of which you select one or several that follow each other. The merge is pending changes in the target, to look at and check in. For two folders that were never branched from each other, check **The branches aren't related (baseless merge)**.
+- A merge's conflicts go to **Resolve Conflicts**, as a get's do: the changes that don't overlap are merged by themselves (`tfvc.autoMerge`), **Merge in Merge Editor** opens your branch's version and the source branch's over the version before the merged changesets, and **Take Server Version…** takes the source branch's. After the IDE restarts, it no longer knows which branch a conflict came from: resolve a merge's conflicts before you close it, or take one of the versions.
+- **View Hierarchy…** shows an item's branches, each under the one it was branched from.
+
+tf has no command to convert a folder to a branch, or to tell a branch from a folder: the explorer shows branches as folders, and **Convert to Branch** stays in the classic IDE. Branching and merging work on folders too.
+
 Reading folders, properties, history and shelvesets doesn't wait for the workspace's own tf commands: you can browse while Get Latest runs.
 - **Get Latest Version** and **Refresh** also in the command palette (TFVC: …).
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: branching and merging, work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
+Not yet: work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
 
 ## Your tf
 
@@ -98,7 +109,7 @@ When tf isn't signed in (TF30063, TF400813), the plugin doesn't wait on a prompt
 | `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
 | `tfvc.editing` | `checkOut` | Editing a read-only file of a server workspace: `checkOut` (automatically), `prompt` (the Check Out dialog) or `nothing`. |
 | `tfvc.saving` | `checkOut` | Saving one: `checkOut`, `prompt`, or `saveAs` (another file). |
-| `tfvc.autoMerge` | `true` | After Get Latest Version or Unshelve, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you. Team Explorer Everywhere's `tf get` may still merge some by itself. |
+| `tfvc.autoMerge` | `true` | After Get Latest Version, Unshelve or Merge…, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you. Team Explorer Everywhere's `tf get` may still merge some by itself. |
 | `tfvc.allowEditingCheckedIn` | `true` | Keep your edits of a file that isn't checked out in the editor until you save. Off: it can't be edited. |
 
 ## Building and testing

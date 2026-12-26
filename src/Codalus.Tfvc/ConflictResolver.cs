@@ -74,6 +74,82 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
         return done;
     }
 
+    /// <summary>
+    /// A branch merge, and the conflicts it leaves: merged where they can be, then shown with the way to resolve the rest.
+    /// Returns whether tf merged something. A merge that failed for another reason throws its failure.
+    /// </summary>
+    public async Task<bool> MergeBranchAsync(TfvcWorkspace workspace, TfMergeSource source, Func<CancellationToken, Task<string>> merge, CancellationToken cancellationToken)
+    {
+        TfException? failure = null;
+        var name = SourceControlExplorer.NameOf(source.Source);
+        // Conflicts from before mustn't pass for this merge's: they'd hide why it failed.
+        var before = (await workspace.ReadConflictsAsync(cancellationToken).ConfigureAwait(false)).Select(c => c.LocalPath).ToHashSet(ExcludedChanges.PathComparer);
+        try
+        {
+            await context.Window.WithProgressAsync($"Merging {name} into {SourceControlExplorer.NameOf(source.Target)}", (_, ct) => merge(ct), cancellable: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException ex) when (!ex.SignIn)
+        {
+            failure = ex; // conflicts, or items it couldn't merge: the same exit code
+        }
+        finally
+        {
+            await workspace.RefreshQuietlyAsync(CancellationToken.None).ConfigureAwait(false); // cancelled too: what tf merged so far is pending
+        }
+
+        int merged;
+        IReadOnlyList<TfConflict> left;
+        try
+        {
+            (merged, left) = await CheckAsync(workspace, null, cancellationToken, source).ConfigureAwait(false);
+        }
+        catch (TfException) when (failure is not null)
+        {
+            throw failure;
+        }
+
+        if (failure is not null && merged == 0 && left.All(c => before.Contains(c.LocalPath)))
+        {
+            throw failure;
+        }
+
+        if (merged > 0)
+        {
+            await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (left.Count > 0)
+        {
+            ShowLeft(left, merged);
+            return true;
+        }
+
+        var pending = workspace.Status.Pending.Count(c => c.ServerPath is { } server && SourceControlExplorer.IsUnder(server, source.Target));
+        if (pending == 0)
+        {
+            Notify($"There was nothing to merge from {name}.");
+            return false;
+        }
+
+        // tf's errors have a code; conflicts, which are resolved by now, don't.
+        var errors = failure is not null && System.Text.RegularExpressions.Regex.IsMatch(failure.Details, @"\bTF\d{5,}");
+        host.Track(ShowMergedAsync($"TFVC: Merged {name} into {source.Target}: {Changes(pending)} there to check in.{(errors ? " tf couldn't merge some items: the TFVC output says which." : string.Empty)}", errors));
+        return true;
+    }
+
+    private async Task ShowMergedAsync(string message, bool errors)
+    {
+        const string PendingChanges = "Pending Changes";
+        const string Output = "Show Output";
+        var choice = await context.Window.ShowNotificationAsync(errors ? NotificationSeverity.Warning : NotificationSeverity.Info, message, errors ? [Output, PendingChanges] : [PendingChanges], host.Lifetime).ConfigureAwait(false);
+        if (choice is PendingChanges or Output)
+        {
+            await context.Commands.ExecuteAsync(choice == Output ? "tfvc.showOutput" : "tfvc.showPendingChanges", host.Lifetime).ConfigureAwait(false);
+        }
+    }
+
+    internal static string Changes(int count) => count == 1 ? "1 pending change" : $"{count.ToString(CultureInfo.InvariantCulture)} pending changes";
+
     /// <summary>The conflicts after an unshelve of <paramref name="shelveset"/>: true when some are left, which it shows.</summary>
     public async Task<bool> AfterUnshelveAsync(TfvcWorkspace workspace, TfShelveset shelveset, CancellationToken cancellationToken)
     {
@@ -105,16 +181,20 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
         if (server)
         {
             var what = paths.Count == 1 ? Path.GetFileName(paths[0]) : Files(paths.Count);
+            var merges = workspace.Conflicts.Count(c => c.Merge is not null && paths.Contains(c.LocalPath, ExcludedChanges.PathComparer));
+            var version = merges == 0 ? "the server version" : merges == paths.Count ? "the source branch's version" : "the other version";
+            var take = merges == 0 ? "Take Server Version" : merges == paths.Count ? "Take Source Version" : "Take Other Version";
             var choice = await context.Window.ShowMessageAsync(
-                new MessageOptions($"Take the server version of {what}?", ["Take Server Version", "Cancel"])
+                new MessageOptions($"Take {version} of {what}?", [take, "Cancel"])
                 {
                     Title = "Resolve Conflicts",
-                    Detail = $"Your edits to {(paths.Count == 1 ? "it" : "them")} are lost.",
+                    Detail = merges == 0 ? $"Your edits to {(paths.Count == 1 ? "it" : "them")} are lost."
+                        : $"What your branch changed in {(paths.Count == 1 ? "it" : "them")} is replaced, with any edits you haven't checked in.",
                     Severity = NotificationSeverity.Warning,
                     DefaultButton = "Cancel",
                 },
                 cancellationToken).ConfigureAwait(false);
-            if (choice != "Take Server Version")
+            if (choice != take)
             {
                 return;
             }
@@ -140,6 +220,12 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
         var path = conflict.LocalPath;
         var name = Path.GetFileName(path);
         TfvcMessage Cannot(string why) => new($"{name} can't be merged in the editor: {why}. Take the server version or keep yours.");
+
+        if (conflict.Merge is { } branch)
+        {
+            await MergeFromBranchAsync(workspace, path, branch, Cannot, cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         if (workspace.PendingChange(path) is not { } change)
         {
@@ -225,17 +311,101 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
         }
     }
 
-    /// <summary>The conflicts, merged first where their changes don't overlap (<c>tfvc.autoMerge</c>).</summary>
-    private async Task<(int Merged, IReadOnlyList<TfConflict> Left)> CheckAsync(TfvcWorkspace workspace, TfShelveset? shelveset, CancellationToken cancellationToken)
+    /// <summary>
+    /// Merges a branch merge's conflict: the target branch's file on disk and the source branch's merged version, over the
+    /// source's version before the merged changesets. tf is told first (it pends the merge, with the local text), then the
+    /// file is checked out for the accepted text, as the merge alone pends no edit.
+    /// </summary>
+    private async Task MergeFromBranchAsync(TfvcWorkspace workspace, string path, TfMergeSource branch, Func<string, TfvcMessage> cannot, CancellationToken cancellationToken)
     {
-        var found = await workspace.ReadConflictsAsync(cancellationToken, shelveset).ConfigureAwait(false);
+        var name = Path.GetFileName(path);
+        if (!File.Exists(path))
+        {
+            throw cannot("it isn't in your workspace");
+        }
+
+        if (workspace.PendingChange(path) is { } change && change.ChangeTypes.Any(t => t is not ("edit" or "merge")))
+        {
+            throw cannot($"its pending change is \"{string.Join(", ", change.ChangeTypes)}\", not an edit");
+        }
+
+        var relative = workspace.LocalPathOf(branch.Target) is { } root ? Path.GetRelativePath(root, path).Replace('\\', '/') : "..";
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            throw cannot($"it isn't in {branch.Target}");
+        }
+
+        var source = relative == "." ? branch.Source : branch.Source.TrimEnd('/') + "/" + relative;
+        var before = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        var local = FileText.Decode(before);
+        var theirs = await workspace.Tf.GetServerTextAsync(workspace.Info.Collection, source, branch.Version, workspace.Root, cancellationToken).ConfigureAwait(false);
+        string original;
+        try
+        {
+            original = await workspace.Tf.GetServerTextAsync(workspace.Info.Collection, source, "C" + branch.Before.ToString(CultureInfo.InvariantCulture), workspace.Root, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException ex) when (!ex.SignIn)
+        {
+            throw cannot($"{SourceControlExplorer.NameOf(branch.Source)} had no version of it before the merged changesets");
+        }
+
+        if (!FileText.IsText(local.Text) || !FileText.IsText(theirs) || !FileText.IsText(original))
+        {
+            throw cannot("it isn't a text file, or its encoding can't be read");
+        }
+
+        var merged = await context.Window.ShowMergeEditorAsync(
+            new MergeEditorOptions(path, local.Text, theirs)
+            {
+                Base = original,
+                CurrentName = "local version",
+                IncomingName = SourceControlExplorer.NameOf(branch.Source),
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (merged is null)
+        {
+            return;
+        }
+
+        var now = File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false) : null;
+        if (now is null || !before.AsSpan().SequenceEqual(now))
+        {
+            throw new TfvcMessage($"{name} changed on disk while you merged it, so the merge wasn't saved. Merge it again.");
+        }
+
+        var bytes = local.Encode(merged);
+        var resolved = false;
+        try
+        {
+            await workspace.Tf.ResolveAsync([path], "KeepYours", cancellationToken).ConfigureAwait(false);
+            resolved = true;
+            await workspace.Tf.CheckOutAsync([path], cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(path, bytes, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (resolved && (ex is TfException or IOException or UnauthorizedAccessException))
+        {
+            // The conflict is gone, with the local text: the accepted one mustn't be lost.
+            var copy = Path.Combine(Directory.CreateTempSubdirectory("codalus-tfvc-merge-").FullName, name);
+            await File.WriteAllBytesAsync(copy, bytes, CancellationToken.None).ConfigureAwait(false);
+            throw new TfvcMessage($"The merge of {name} wasn't saved to it: {ex.Message} Your merged text is in {copy}: check the file out and copy it there.");
+        }
+        finally
+        {
+            await ReadAgainAsync(workspace, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The conflicts, merged first where their changes don't overlap (<c>tfvc.autoMerge</c>).</summary>
+    private async Task<(int Merged, IReadOnlyList<TfConflict> Left)> CheckAsync(TfvcWorkspace workspace, TfShelveset? shelveset, CancellationToken cancellationToken, TfMergeSource? merge = null)
+    {
+        var found = await workspace.ReadConflictsAsync(cancellationToken, shelveset, merge).ConfigureAwait(false);
         if (found.Count == 0 || !AutoMerge)
         {
             return (0, found);
         }
 
         await workspace.Tf.AutoMergeAsync(workspace.Roots, cancellationToken).ConfigureAwait(false);
-        var left = await workspace.ReadConflictsAsync(cancellationToken, shelveset).ConfigureAwait(false);
+        var left = await workspace.ReadConflictsAsync(cancellationToken, shelveset, merge).ConfigureAwait(false);
         return (Math.Max(found.Count - left.Count, 0), left);
     }
 

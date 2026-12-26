@@ -4,7 +4,14 @@ using Codalus.Tfvc.Tf;
 namespace Codalus.Tfvc;
 
 /// <summary>A file in conflict: what tf says conflicts, and the shelveset it came from when an Unshelve left it.</summary>
-internal sealed record TfConflict(string LocalPath, string Description, TfShelveset? Shelveset);
+internal sealed record TfConflict(string LocalPath, string Description, TfShelveset? Shelveset, TfMergeSource? Merge = null);
+
+/// <summary>What a branch merge brought: where its conflicts' other version, and the one both sides started from, are read.</summary>
+/// <param name="Source">The branch (or file) merged.</param>
+/// <param name="Target">The one it was merged into.</param>
+/// <param name="Version">The versionspec of the source's merged version.</param>
+/// <param name="Before">The changeset just before the first one merged: the source as the target had it.</param>
+internal sealed record TfMergeSource(string Source, string Target, string Version, int Before);
 
 /// <summary>
 /// A TFVC workspace as a source control provider: the Source Control Providers window lists the pending changes of all of
@@ -155,8 +162,8 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     /// <summary>The conflicts read last (<see cref="ReadConflictsAsync"/>): they block a check-in until they're resolved.</summary>
     public IReadOnlyList<TfConflict> Conflicts => Volatile.Read(ref _conflicts);
 
-    /// <summary>Reads the conflicts again. <paramref name="shelveset"/>: the one just unshelved, which new conflicts come from.</summary>
-    public async Task<IReadOnlyList<TfConflict>> ReadConflictsAsync(CancellationToken cancellationToken, TfShelveset? shelveset = null)
+    /// <summary>Reads the conflicts again. <paramref name="shelveset"/>: the one just unshelved, which new conflicts come from; <paramref name="merge"/>: the branch merge.</summary>
+    public async Task<IReadOnlyList<TfConflict>> ReadConflictsAsync(CancellationToken cancellationToken, TfShelveset? shelveset = null, TfMergeSource? merge = null)
     {
         var known = Conflicts;
         var conflicts = new List<TfConflict>();
@@ -169,7 +176,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
             if (path is not null && !conflicts.Any(c => SamePath(c.LocalPath, path)))
             {
                 var before = known.FirstOrDefault(c => SamePath(c.LocalPath, path));
-                conflicts.Add(new TfConflict(path, line.Description, before is null ? shelveset : before.Shelveset));
+                conflicts.Add(new TfConflict(path, line.Description, before is null ? shelveset : before.Shelveset, before is null ? merge : before.Merge));
             }
         }
 

@@ -1,9 +1,9 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "displayName": "TFVC",
   "publisher": "codalus",
-  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve and compare, through your own tf command-line client.",
+  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
   "engines": {
     "codalus": "^1.8.0"
   },
@@ -223,6 +223,21 @@
         "id": "tfvc.sce.addItems",
         "title": "Add Items to Folder…",
         "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.branch",
+        "title": "Branch…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.merge",
+        "title": "Merge…",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.sce.hierarchy",
+        "title": "View Hierarchy…",
+        "category": "TFVC"
       }
     ],
     "keybindings": [
@@ -352,6 +367,18 @@
         },
         {
           "command": "tfvc.sce.addItems",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.branch",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.merge",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.sce.hierarchy",
           "when": "false"
         }
       ],
@@ -553,6 +580,24 @@
           "when": "view == tfvc.sourceControlExplorer && viewTable == items"
         },
         {
+          "command": "tfvc.sce.branch",
+          "group": "4_merge",
+          "order": 1,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.merge",
+          "group": "4_merge",
+          "order": 2,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
+          "command": "tfvc.sce.hierarchy",
+          "group": "4_merge",
+          "order": 3,
+          "when": "view == tfvc.sourceControlExplorer && viewTable == items"
+        },
+        {
           "command": "tfvc.sce.map",
           "group": "5_workspace",
           "order": 1,
@@ -659,7 +704,7 @@
         "tfvc.autoMerge": {
           "type": "boolean",
           "default": true,
-          "description": "After Get Latest Version or Unshelve, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you, on Team Explorer's Resolve Conflicts page."
+          "description": "After Get Latest Version, Unshelve or Merge…, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you, on Team Explorer's Resolve Conflicts page."
         },
         "tfvc.allowEditingCheckedIn": {
           "type": "boolean",

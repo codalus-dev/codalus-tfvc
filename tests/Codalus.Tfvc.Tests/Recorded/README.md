@@ -15,3 +15,6 @@ or `eng/record-tf.sh` (Team Explorer Everywhere) in a workspace, replace the nam
 | `status-user-detailed.txt` | `tf status $/Contoso/Main/* /collection:<url> /user:* /format:detailed` |
 | `resolve-preview-exe.txt` | `tf resolve <folder> /recursive /preview /noprompt`, in a workspace with conflicts |
 | `resolve-preview.txt` | the same with Team Explorer Everywhere |
+| `branches-exe.txt` | `tf branches $/Contoso/Main /collection:<url>`, of a branch with a parent and children |
+| `merge-candidate-exe.txt` | `tf merge /candidate /recursive /noprompt <source> <target>` |
+| `history-range-exe.txt` | `tf history <source> /collection:<url> /recursive /noprompt /format:brief /version:C<first>~C<last>` |

@@ -12,8 +12,10 @@
 #   tf dir $/Contoso/Main …   dir-items-exe.txt, its folders and files (the Source Control Explorer)
 #   tf properties … $/Contoso/Main/*         properties-exe.txt
 #   tf status … -user:* … $/Contoso/Main/*   status-xml.txt, everyone's changes there
+#   tf branches $/Contoso/Main …         branches-exe.txt (Merge…, View Hierarchy…)
+#   tf merge -candidate …                merge-candidate-exe.txt, with history-range-exe.txt for the comments
 #
-# The last four are stand-ins written from tf's documented formats, not yet recorded (Recorded/README.md); other
+# The last seven are stand-ins written from tf's documented formats, not yet recorded (Recorded/README.md); other
 # folders of the explorer show its error state.
 #
 # Every other command fails, as tf does, with a message that says it isn't recorded: a check-in, a shelve or a get
@@ -56,6 +58,21 @@ case "${1:-}" in
   properties)
     if has '$/Contoso/Main/*' "$@"; then cat "$recorded/properties-exe.txt"; else
       echo "stand-in tf: 'tf $*' isn't recorded (only 'tf properties … \$/Contoso/Main/*' is)" >&2
+      exit 100
+    fi ;;
+  branches)
+    if [ "${2:-}" = '$/Contoso/Main' ]; then cat "$recorded/branches-exe.txt"; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf branches \$/Contoso/Main' is)" >&2
+      exit 100
+    fi ;;
+  merge)
+    if has -candidate "$@"; then cat "$recorded/merge-candidate-exe.txt"; else
+      echo "stand-in tf: 'tf $*' isn't recorded (only 'tf merge -candidate …' is)" >&2
+      exit 100
+    fi ;;
+  history)
+    if has -version:C1181~C1190 "$@"; then cat "$recorded/history-range-exe.txt"; else
+      echo "stand-in tf: 'tf $*' isn't recorded; it needs a real tf" >&2
       exit 100
     fi ;;
   workspaces) replay workspaces-clc.txt ;;

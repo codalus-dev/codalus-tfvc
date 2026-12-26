@@ -100,6 +100,23 @@ internal sealed record TfShelveset(string Name, string Owner, string? Comment)
     public string Spec => $"{Name};{Owner}";
 }
 
+/// <summary>A branch in <c>tf branches</c>' tree.</summary>
+/// <param name="ServerPath">Its server path.</param>
+/// <param name="Depth">How far it is from the root (0), by tf's indentation.</param>
+/// <param name="FromVersion">The changeset it was branched from, when tf says.</param>
+/// <param name="IsCurrent">Whether it's the item asked about (tf marks it <c>&gt;&gt; … &lt;&lt;</c>).</param>
+internal sealed record TfBranch(string ServerPath, int Depth, int? FromVersion, bool IsCurrent);
+
+/// <summary>A changeset that can be merged, from <c>tf merge -candidate</c>.</summary>
+/// <param name="Changeset">Its number.</param>
+/// <param name="Partial">Some of its changes are merged already (tf's asterisk).</param>
+/// <param name="Author">Who checked it in.</param>
+/// <param name="Date">When, as tf wrote it.</param>
+internal sealed record TfCandidate(int Changeset, bool Partial, string Author, string Date)
+{
+    public string Comment { get; init; } = string.Empty;
+}
+
 /// <summary>A workspace's changes under a folder, from <c>tf status</c>.</summary>
 /// <param name="Pending">The pending changes.</param>
 /// <param name="Detected">Changes a local workspace saw on disk that aren't pending yet (new and deleted files).</param>
@@ -461,6 +478,85 @@ internal static partial class TfOutput
     private static int? Number(string? text) =>
         int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
 
+    /// <summary>
+    /// <c>tf branches</c>: a line per branch, indented under the one it was branched from, with
+    /// <c>Branched from version N</c> after it; the item asked about stands between <c>&gt;&gt;</c> and <c>&lt;&lt;</c>.
+    /// </summary>
+    public static IReadOnlyList<TfBranch> ParseBranches(string text)
+    {
+        var branches = new List<TfBranch>();
+        var indents = new Stack<int>();
+        foreach (var line in Lines(text))
+        {
+            if (BranchLine().Match(line) is not { Success: true } match)
+            {
+                continue;
+            }
+
+            var indent = 0;
+            foreach (var c in match.Groups["indent"].Value)
+            {
+                indent = c == '\t' ? (indent / 8 * 8) + 8 : indent + 1;
+            }
+
+            while (indents.Count > 0 && indents.Peek() >= indent)
+            {
+                indents.Pop();
+            }
+
+            branches.Add(new TfBranch(match.Groups["path"].Value, indents.Count, Number(match.Groups["version"].Value), match.Groups["indent"].Value.Contains(">>", StringComparison.Ordinal)));
+            indents.Push(indent);
+        }
+
+        return branches;
+    }
+
+    /// <summary>
+    /// The branches that <paramref name="branches"/>' current one merges with by itself, as the classic IDE's Target branch
+    /// lists them: the one it was branched from, then the ones branched from it.
+    /// </summary>
+    public static IReadOnlyList<string> RelatedBranches(IReadOnlyList<TfBranch> branches)
+    {
+        var current = branches.ToList().FindIndex(b => b.IsCurrent);
+        if (current < 0)
+        {
+            return [];
+        }
+
+        var depth = branches[current].Depth;
+        return
+        [
+            .. branches.Take(current).Reverse().Where(b => b.Depth == depth - 1).Take(1).Select(b => b.ServerPath),
+            .. branches.Skip(current + 1).TakeWhile(b => b.Depth > depth).Where(b => b.Depth == depth + 1).Select(b => b.ServerPath),
+        ];
+    }
+
+    /// <summary><c>tf merge -candidate</c>: a table of changeset, author and date, an asterisk marking a partly merged one; the oldest first.</summary>
+    public static IReadOnlyList<TfCandidate> ParseCandidates(string text) =>
+    [
+        .. ParseTable(text)
+            .Where(r => r.Length >= 3)
+            .Select(r => (Row: r, Number: Number(r[0].Trim('*', ' '))))
+            .Where(r => r.Number is not null)
+            .Select(r => new TfCandidate(r.Number!.Value, r.Row[0].Contains('*'), r.Row[1], r.Row[2]))
+            .OrderBy(c => c.Changeset),
+    ];
+
+    /// <summary>The comments of <c>tf history -format:brief</c>, by changeset: the table's last column.</summary>
+    public static Dictionary<int, string> ParseComments(string text)
+    {
+        var comments = new Dictionary<int, string>();
+        foreach (var row in ParseTable(text))
+        {
+            if (row.Length >= 4 && Number(row[0]) is { } changeset)
+            {
+                comments[changeset] = row[^1];
+            }
+        }
+
+        return comments;
+    }
+
     /// <summary>The first line worth showing of a failed tf's error (or output).</summary>
     public static string FirstLine(string error, string output) =>
         Lines(error).Concat(Lines(output)).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
@@ -487,6 +583,9 @@ internal static partial class TfOutput
 
     [GeneratedRegex(@"^\s*-+(\s+-+)*\s*$")]
     private static partial Regex DashLine();
+
+    [GeneratedRegex(@"^(?<indent>[\s>]*)(?<path>\$/.*?)(\s+Branched from version (?<version>\d+))?\s*(<<)?\s*$")]
+    private static partial Regex BranchLine();
 
     [GeneratedRegex(@"-+")]
     private static partial Regex DashRun();

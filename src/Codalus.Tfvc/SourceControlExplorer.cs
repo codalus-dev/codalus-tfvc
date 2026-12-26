@@ -31,6 +31,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
     [
         "open", "getLatest", "getSpecificVersion", "checkOut", "checkIn", "undo", "compare", "history", "map", "rename",
         "delete", "cloak", "decloak", "properties", "newFolder", "addItems",
+        "branch", "merge", "hierarchy",
     ];
 
     private readonly Lock _lock = new();
@@ -420,6 +421,13 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
             ViewNode.IconButton("compare", "compare", "Compare with Latest Version"),
             ViewNode.IconButton("history", "history", "View History"),
             ViewNode.Separator(),
+            ViewNode.MenuButton(
+                "branching",
+                "Branching and Merging",
+                ViewNode.Button("branch", "Branch…"),
+                ViewNode.Button("merge", "Merge…"),
+                ViewNode.Separator(),
+                ViewNode.Button("hierarchy", "View Hierarchy…")),
             ViewNode.MenuButton(
                 "advanced",
                 "Advanced",
