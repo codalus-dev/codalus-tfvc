@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+Needs Codalus IDE 1.6 or later (plugin API 1.8.0).
+
+- **Branch…, Merge… and View Hierarchy…** in the Source Control Explorer, from **Branching and Merging** in its toolbar and an item's right-click menu. **Branch…** copies a folder or a file with its history from any version; **Merge…** merges everything up to a version, or the changesets you select from those the target doesn't have; **View Hierarchy…** shows an item's branches. Branches and merges are pending changes until you check them in.
+- **A branch merge's conflicts in Resolve Conflicts**: changes that don't overlap are merged by themselves (`tfvc.autoMerge`), and **Merge in Merge Editor** opens the rest with your branch's version, the source branch's and the version before the merged changesets.
+
 ## 0.3.0
 
 Needs Codalus IDE 1.6 or later (plugin API 1.8.0).
