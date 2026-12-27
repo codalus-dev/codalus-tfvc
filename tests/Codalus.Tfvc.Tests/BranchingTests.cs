@@ -25,8 +25,8 @@ public sealed partial class TfvcPluginTests
         Assert.Empty(TfOutput.RelatedBranches(TfOutput.ParseBranches("No branches.\n")));
 
         // The documentation's own example: spaces, and the parent on the first line.
-        var documented = TfOutput.ParseBranches("$/jun16-1/App\n>>      $/jun16-1/App-branch   Branched from version 3 <<\n                $/jun16-1/App-branch-prime     Branched from version 5\n        $/jun16-1/App-branch2  Branched from version 3\n");
-        Assert.Equal(["$/jun16-1/App", "$/jun16-1/App-branch-prime"], TfOutput.RelatedBranches(documented));
+        var documented = TfOutput.ParseBranches("$/Contoso/App\n>>      $/Contoso/App-branch   Branched from version 3 <<\n                $/Contoso/App-branch-prime     Branched from version 5\n        $/Contoso/App-branch2  Branched from version 3\n");
+        Assert.Equal(["$/Contoso/App", "$/Contoso/App-branch-prime"], TfOutput.RelatedBranches(documented));
     }
 
     [Fact]
