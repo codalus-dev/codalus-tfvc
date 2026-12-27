@@ -23,6 +23,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private WorkspaceManager _manager = null!;
     private TfSignIn _signIn = null!;
     private CheckOut _checkOut = null!;
+    private ConflictResolver _conflicts = null!;
     private TeamExplorer _window = null!;
     private SourceControlExplorer _explorer = null!;
     private readonly TfActivity _activity = new();
@@ -68,6 +69,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         _connector = new WorkspaceConnector(context, _manager);
         _checkOut = new CheckOut(context, Report);
         var host = new Host(this);
+        _conflicts = new ConflictResolver(context, host);
         _window = new TeamExplorer(context, host);
         _explorer = new SourceControlExplorer(context, host, _output);
         try
@@ -93,9 +95,31 @@ public sealed class TfvcPlugin : ICodalusPlugin
         {
             _looked = false; // tf may have been installed since
             _folder = null;
-            return (await RequireWorkspaceAsync(ct).ConfigureAwait(false)).Status.Pending.Count;
+            var workspace = await RequireWorkspaceAsync(ct).ConfigureAwait(false);
+            if (_window.Current == TeamExplorer.Page.Conflicts || workspace.Conflicts.Count > 0)
+            {
+                await workspace.ReadConflictsAsync(ct).ConfigureAwait(false);
+            }
+
+            return workspace.Status.Pending.Count;
         });
         Register("tfvc.getLatest", GetLatestAsync);
+        Register("tfvc.resolveConflicts", async (_, ct) =>
+        {
+            var workspace = await RequireWorkspaceAsync(ct).ConfigureAwait(false);
+            await ShowWindowAsync(TeamExplorer.Page.Conflicts, ct).ConfigureAwait(false);
+            await workspace.RefreshAsync(ct).ConfigureAwait(false);
+            return (await workspace.ReadConflictsAsync(ct).ConfigureAwait(false)).Count;
+        });
+        foreach (var action in TeamExplorer.ConflictActions)
+        {
+            Register("tfvc.conflict." + action, async (invocation, ct) =>
+            {
+                await _window.ResolveAsync(action, _window.Expand(TeamExplorer.ConflictsTable, invocation.Arg<string[]>(2) ?? []), ct).ConfigureAwait(false);
+                return null;
+            });
+        }
+
         Register("tfvc.connect", ConnectAsync);
         Register("tfvc.manageWorkspaces", ManageWorkspacesAsync);
         Register("tfvc.checkOut", CheckOutAsync);
@@ -490,20 +514,11 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private async Task<object?> GetLatestAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
         var workspace = await RequireWorkspaceAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var done = await _context.Window.WithProgressAsync(
-                "Getting the latest version",
-                (_, ct) => workspace.Tf.GetLatestAsync(workspace.Roots, ct),
-                cancellable: true,
-                cancellationToken).ConfigureAwait(false);
-            Track(_context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Got the latest version."), cancellationToken: _lifetime.Token));
-            return done;
-        }
-        finally
-        {
-            await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        }
+        return await _conflicts.GetAsync(
+            workspace,
+            "Getting the latest version",
+            ct => workspace.Tf.GetLatestAsync(workspace.Roots, ct, _conflicts.AutoMerge),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Connect to TFVC Workspace…: the folder it opened, or null.</summary>
@@ -732,11 +747,15 @@ public sealed class TfvcPlugin : ICodalusPlugin
     {
         // A refresh in the background isn't the user's doing: its sign-in is a notification's button, not a question.
         var signIn = ex.SignIn && _tf is not null && SignInCollection is not null;
-        string[] actions = signIn ? [TfSignIn.SignInInTerminal, "Show Output"] : ["Show Output"];
+        var conflicts = Workspace is not null && ex.Details.Contains("conflict", StringComparison.OrdinalIgnoreCase);
+        string[] actions = signIn ? [TfSignIn.SignInInTerminal, "Show Output"] : conflicts ? [ConflictResolver.Resolve, "Show Output"] : ["Show Output"];
         switch (await _context.Window.ShowNotificationAsync(NotificationSeverity.Error, "TFVC: " + ex.Message, actions, _lifetime.Token).ConfigureAwait(false))
         {
             case "Show Output":
                 _output.Show();
+                break;
+            case ConflictResolver.Resolve:
+                await _context.Commands.ExecuteAsync("tfvc.resolveConflicts", _lifetime.Token).ConfigureAwait(false);
                 break;
             case TfSignIn.SignInInTerminal when _tf is { } tf && SignInCollection is { } collection:
                 if (await _signIn.SignInAsync(tf, collection, "Sign In to TFVC", string.Empty, _lifetime.Token, ask: false).ConfigureAwait(false))
@@ -791,6 +810,18 @@ public sealed class TfvcPlugin : ICodalusPlugin
             plugin._tf is { } tf && plugin.SignInCollection is { } collection
                 ? plugin._signIn.SignInAsync(tf, collection, "Sign In to TFVC", string.Empty, cancellationToken, ask: false)
                 : Task.FromResult(false);
+
+        public ConflictResolver Conflicts => plugin._conflicts;
+
+        public CancellationToken Lifetime => plugin._lifetime.Token;
+
+        public void Run(Func<CancellationToken, Task> work) => plugin.Track(plugin.GuardAsync<object?>(
+            async ct =>
+            {
+                await work(ct).ConfigureAwait(false);
+                return null;
+            },
+            plugin._lifetime.Token));
 
         public void Track(Task task) => plugin.Track(task);
     }

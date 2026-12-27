@@ -1,0 +1,5 @@
+Changeset User                             Date       Comment
+--------- -------------------------------- ---------- ----------------------------------------
+     1190 John Smith                       12/9/2026  Settings page: remember the last tab
+     1184 Jane Doe                         12/3/2026  Totals round to two decimals
+     1181 Jane Doe                         12/1/2026  Totals: a line per tax rate

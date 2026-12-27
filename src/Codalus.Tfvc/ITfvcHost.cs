@@ -26,6 +26,15 @@ internal interface ITfvcHost
     /// <summary>tf's sign-in to the current collection in a terminal, the user having chosen it; true when it finished well.</summary>
     Task<bool> SignInAsync(CancellationToken cancellationToken);
 
+    /// <summary>The conflicts' resolutions, and a get that ends with them.</summary>
+    ConflictResolver Conflicts { get; }
+
+    /// <summary>Cancelled when the plugin is deactivated.</summary>
+    CancellationToken Lifetime { get; }
+
+    /// <summary>Runs what may wait long for the user (a merge editor) in the background; its failure is shown as a command's.</summary>
+    void Run(Func<CancellationToken, Task> work);
+
     /// <summary>Keeps track of work started in the background, whose failure goes to the log.</summary>
     void Track(Task task);
 }

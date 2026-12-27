@@ -459,7 +459,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         var csproj = System.IO.File.ReadAllText(Path.Combine(project, "Codalus.Tfvc.csproj"));
         Assert.Contains($"<PackageId>{root.GetProperty("id").GetString()}</PackageId>", csproj, StringComparison.Ordinal);
         Assert.Contains($"<Version>{root.GetProperty("version").GetString()}</Version>", csproj, StringComparison.Ordinal);
-        Assert.Equal("^1.7.0", root.GetProperty("engines").GetProperty("codalus").GetString());
+        Assert.Equal("^1.8.0", root.GetProperty("engines").GetProperty("codalus").GetString());
 
         // Team Explorer opens with the classic IDE's Ctrl+\, Ctrl+M (QA: it had no shortcut), a command it declares.
         var bindings = root.GetProperty("contributes").GetProperty("keybindings").EnumerateArray().ToList();

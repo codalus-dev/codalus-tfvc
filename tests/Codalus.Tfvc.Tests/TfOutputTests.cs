@@ -5,6 +5,27 @@ namespace Codalus.Tfvc.Tests;
 /// <summary>Reading tf's output: tf.exe's text formats and Team Explorer Everywhere's XML (Recorded/).</summary>
 public sealed class TfOutputTests
 {
+    [Theory]
+    [InlineData("resolve-preview-exe.txt", @"C:\src\Contoso\Main\src\App\Program.cs")]
+    [InlineData("resolve-preview.txt", "/Users/jane/src/Contoso/Main/src/App/Program.cs")]
+    public void Resolve_preview_has_each_conflicts_path_and_what_conflicts(string recorded, string first)
+    {
+        var conflicts = TfOutput.ParseConflicts(Recorded.Read(recorded));
+
+        Assert.Equal(2, conflicts.Count);
+        Assert.Equal(first, conflicts[0].Path);
+        Assert.StartsWith("The item content has changed", conflicts[0].Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Resolve_preview_may_list_names_under_their_folder_and_errors_are_not_conflicts()
+    {
+        Assert.Equal(
+            [new TfConflictLine(@"C:\src\App\Program.cs", "changed"), new TfConflictLine("$/Contoso/a.txt", "changed")],
+            TfOutput.ParseConflicts("C:\\src\\App:\r\nProgram.cs: changed\r\n\r\n$/Contoso/a.txt: changed\r\nTF10141: No files checked in\r\n"));
+        Assert.Empty(TfOutput.ParseConflicts("There are no conflicts to resolve.\n"));
+    }
+
     [Fact]
     public void Workfold_of_tf_exe_has_the_workspace_its_collection_and_its_uncloaked_folders()
     {

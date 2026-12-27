@@ -1,0 +1,2 @@
+C:\src\Contoso\Main\src\App\Program.cs: The item content has changed
+C:\src\Contoso\Main\src\App\Settings.cs: The item content has changed
