@@ -1,0 +1,8 @@
+Checking in edit: Program.cs
+
+TF10117: The following check-in note does not pass check-in requirements:
+	Code Reviewer: A value must be specified for the check-in note.
+TF10139: The following check-in policies have not been satisfied:
+	You must associate this check-in with one or more work items.
+	The solution must build before it can be checked in.
+No files checked in.

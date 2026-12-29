@@ -18,7 +18,7 @@ namespace Codalus.Tfvc;
 /// The trees' rows are files (their paths are the ids) and folders (<c>folder:&lt;path&gt;</c>), with a row menu
 /// (<c>view/row</c>). A button stays disabled while what it started runs.
 /// </summary>
-internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
+internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost host)
 {
     /// <summary>The tool window's id: the <c>view</c> context key of its row menus.</summary>
     public const string ViewId = "tfvc.teamExplorer";
@@ -30,6 +30,9 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
     public const string ShelvedTable = "shelved";
     public const string ConflictsTable = "conflicts";
     public const string FolderPrefix = "folder:";
+
+    /// <summary>The links to related work items' pages: <c>workItem:123</c>.</summary>
+    private const string WorkItemPrefix = "workItem:";
 
     internal enum Page
     {
@@ -210,12 +213,36 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("checkIn", "click"):
                 await CheckInAsync(cancellationToken).ConfigureAwait(false);
                 break;
+            case ("overrideCheckIn", "click"):
+                await CheckInAsync(cancellationToken, overriding: true).ConfigureAwait(false);
+                break;
+            case (var id, "change") when id.StartsWith("overrideReason:", StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _overrideReason = e.Value ?? string.Empty;
+                }
+
+                break;
+            case (var id, "change") when id.StartsWith(NotePrefix, StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _notes[id[NotePrefix.Length..]] = e.Value ?? string.Empty;
+                }
+
+                break;
             case (var id, "submit") when id.StartsWith("comment:", StringComparison.Ordinal):
                 SetComment(e.Value);
                 await CheckInAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case (var id, "change") when id.StartsWith("comment:", StringComparison.Ordinal) || id.StartsWith("shelveComment:", StringComparison.Ordinal):
                 SetComment(e.Value);
+                Render(); // Related Work Items lists the numbers it names
+                break;
+            case ("relatedWorkItems", "change"):
+                await SetWorkItemsAsync(e.Value, cancellationToken).ConfigureAwait(false);
+                break;
+            case (var id, "click") when id.StartsWith(WorkItemPrefix, StringComparison.Ordinal) && ProjectUrl(id) is { } url:
+                await context.Commands.ExecuteAsync("workbench.openExternal", cancellationToken, url).ConfigureAwait(false);
                 break;
             case (var id, "change") when id.StartsWith("shelveName:", StringComparison.Ordinal):
                 lock (_lock)
@@ -495,6 +522,23 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
     }
 
+    /// <summary>Related Work Items was edited: the comment names those numbers.</summary>
+    private async Task SetWorkItemsAsync(string? value, CancellationToken cancellationToken)
+    {
+        if (WorkItemReferences.Parse(value) is not { } numbers)
+        {
+            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: Related Work Items takes numbers, such as 123, 456.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        lock (_lock)
+        {
+            _comment = WorkItemReferences.Set(_comment, numbers);
+        }
+
+        Render();
+    }
+
     private List<string> Selected(string table)
     {
         lock (_lock)
@@ -503,32 +547,52 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
     }
 
-    private async Task CheckInAsync(CancellationToken cancellationToken)
+    private async Task CheckInAsync(CancellationToken cancellationToken, bool overriding = false)
     {
         if (Workspace is not { } current)
         {
             return;
         }
 
-        string comment;
+        TfCheckInDetails details;
         lock (_lock)
         {
-            comment = _comment;
+            details = new TfCheckInDetails(_comment, overriding ? _overrideReason.Trim() : null, new Dictionary<string, string>(_notes, StringComparer.Ordinal));
+        }
+
+        if (Refuse(details) is { } why)
+        {
+            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + why, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         string done;
         try
         {
-            done = await context.Window.WithProgressAsync("Checking in", (_, ct) => current.CheckInAsync(comment, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
+            done = await context.Window.WithProgressAsync("Checking in", (_, ct) => current.CheckInAsync(details, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {
             await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: cancellationToken).ConfigureAwait(false);
             return;
         }
+        catch (TfException ex) when (ex.Stopped is { } stopped)
+        {
+            // The page says why, and takes the reason or the notes.
+            lock (_lock)
+            {
+                _stopped = (current.Info.Name, stopped);
+            }
+
+            Show(Page.Pending);
+            return;
+        }
 
         lock (_lock)
         {
+            _stopped = null;
+            _overrideReason = string.Empty;
+            _notes.Clear();
             _comment = string.Empty;
             _generation++;
         }
@@ -762,8 +826,10 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             .. current.Conflicts.Count > 0
                 ? [ViewNode.Row(ViewNode.Label(current.Conflicts.Count == 1 ? "1 file has a conflict: resolve it before you check in." : $"{current.Conflicts.Count} files have conflicts: resolve them before you check in.", "error"), ViewNode.Link("conflicts", "Resolve Conflicts"))]
                 : Array.Empty<ViewNode>(),
+            .. StoppedCheckIn(current),
             ViewNode.Heading("Comment"),
             ViewNode.TextArea("comment:" + Generation, comment, "Enter a check-in comment (Ctrl+Enter checks in)"),
+            .. RelatedWorkItems(current, comment),
             ViewNode.Heading($"Included Changes ({included.Count})"),
             ViewNode.Row(
                 ViewNode.Link("excludeAll", "Exclude All") with { Disabled = included.Count == 0 },
@@ -787,6 +853,21 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
 
         return ViewNode.Stack([.. children]);
+    }
+
+    /// <summary>The work items the comment names, to edit and to open on the web portal.</summary>
+    private static ViewNode[] RelatedWorkItems(TfvcWorkspace current, string comment)
+    {
+        var numbers = WorkItemReferences.Of(comment);
+        var linked = current.Info.Collection is not null && numbers.Count > 0;
+        return
+        [
+            ViewNode.Heading($"Related Work Items ({numbers.Count})"),
+            ViewNode.TextBox("relatedWorkItems", WorkItemReferences.Format(numbers), "Work item numbers: 123, 456"),
+            linked
+                ? ViewNode.Row([.. numbers.Select(n => ViewNode.Link(WorkItemPrefix + n.ToString(CultureInfo.InvariantCulture), "#" + n.ToString(CultureInfo.InvariantCulture)))])
+                : ViewNode.Label("They go in the comment as #123, and the server links them when you check in.", "muted"),
+        ];
     }
 
     /// <summary>
@@ -959,6 +1040,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             "workItems" => root + "_workitems",
             "builds" => root + "_build",
             "taskBoard" => root + "_backlogs/TaskBoard",
+            _ when page.StartsWith(WorkItemPrefix, StringComparison.Ordinal) => root + "_workitems/edit/" + page[WorkItemPrefix.Length..],
             _ => root,
         };
     }
