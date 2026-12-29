@@ -14,6 +14,7 @@ or `eng/record-tf.sh` (Team Explorer Everywhere) in a workspace, replace the nam
 | `properties-exe.txt` | `tf properties $/Contoso/Main/* /collection:<url> /workspace:<name>` |
 | `status-user-detailed.txt` | `tf status $/Contoso/Main/* /collection:<url> /user:* /format:detailed` |
 | `resolve-preview-exe.txt` | `tf resolve <folder> /recursive /preview /noprompt`, in a workspace with conflicts |
+| `checkin-policies-exe.txt` | `tf checkin …` that check-in policies and a required check-in note stop: no script records it, since a check-in that passes is real. Copy it from the Output window's TFVC channel |
 | `resolve-preview.txt` | the same with Team Explorer Everywhere |
 | `branches-exe.txt` | `tf branches $/Contoso/Main /collection:<url>`, of a branch with a parent and children |
 | `merge-candidate-exe.txt` | `tf merge /candidate /recursive /noprompt <source> <target>` |

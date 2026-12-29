@@ -1,9 +1,9 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.4.0-preview.1",
+  "version": "0.5.0-preview.1",
   "displayName": "TFVC",
   "publisher": "codalus",
-  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
+  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home, My Work and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
   "engines": {
     "codalus": "^1.8.0"
   },

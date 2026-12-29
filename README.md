@@ -21,7 +21,7 @@ When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's o
 
 **Team Explorer** (View → Team Explorer, `Ctrl+\`, `Ctrl+M`, or TFVC: Team Explorer; Connect opens it) is the workspace's window, as the classic IDE's: pages under **Back** and **Home** buttons and a **Refresh** button. While tf works, a bar under them says what's running ("Getting files…", "Reading the pending changes…"), and the button you pressed stays disabled until it's done. Long operations (Get Latest, Check In, Shelve) also show their progress in the status bar.
 
-- **Home**: the team project and its collection, and tiles for **Pending Changes**, **Source Control Explorer**, **Work Items** and **Builds** (the project's pages on the web portal, in your browser) and **Settings**. **Project** has the **Web Portal** and **Task Board** links. **Solutions** lists the solutions (`.sln`, `.slnx`) in the workspace's working folders (found in the background, four folders deep, past `bin`, `obj`, `node_modules` and cloaked folders): double-click one to open it. **New…**, **Open…** and **Show Folder View** are there too, with the **Workspace** drop-down.
+- **Home**: the team project and its collection, and tiles for **My Work**, **Pending Changes**, **Source Control Explorer**, **Work Items** and **Builds** (the project's pages on the web portal, in your browser) and **Settings**. **Project** has the **Web Portal** and **Task Board** links. **Solutions** lists the solutions (`.sln`, `.slnx`) in the workspace's working folders (found in the background, four folders deep, past `bin`, `obj`, `node_modules` and cloaked folders): double-click one to open it. **New…**, **Open…** and **Show Folder View** are there too, with the **Workspace** drop-down.
 - **Settings**: **Manage Workspaces…**, Connect, the TFVC settings and tf's output.
 - **The Workspace drop-down** (Home, Pending Changes and the Source Control Explorer) switches to another of your workspaces on the collection: Team Explorer, the Source Control Explorer and the Source Control Providers window follow it. The open solution stays open.
 
@@ -30,6 +30,8 @@ When tf isn't signed in to the collection, **Sign In in a Terminal** runs tf's o
 The daily loop, for the current workspace (the one your solution or folder is in, until you pick another): every pending change in **all of its working folders**, not only the folder that's open. On Team Explorer's **Pending Changes** page (TFVC: Show Pending Changes), laid out as the classic IDE's:
 
 - **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…, Manage Workspaces…) at the top, then the **Comment** (Ctrl+Enter checks in).
+- **Related Work Items** takes work item numbers (`123, 456`). They're written in the comment as `#123`, and the server links those items when you check in; each number is a link to the item on the web portal. A `#123` you type in the comment shows up in the box too.
+- **Policy Warnings** and **Check-in Notes** appear when tf stops a check-in: the policies that failed, with a reason to **Override and Check In**, and the notes that need a value.
 - **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
 - Select several files with Ctrl and Shift; double-click one to compare it with its workspace version. A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; a folder's acts on its files.
 - **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
@@ -40,6 +42,16 @@ The same changes are in the IDE's shared **Source Control Providers** window, wi
 - **Read-only files of a server workspace**, as the classic IDE's options for checked-in items: start typing in one and it's checked out (`tfvc.editing`: check out automatically, prompt for check out, or do nothing), and saving one checks it out too (`tfvc.saving`: check out automatically, prompt, or save as another file). **Prompt for check out** shows the **Check Out** dialog: the files with check boxes and the lock to take (unchanged, none, check-in or check-out). While a file isn't checked out, your edits stay in the editor, under a bar with **Make Writable**, until you save (`tfvc.allowEditingCheckedIn`; off, the file can't be edited). Local workspaces need no check-out.
 - Confirmations (Undo, Delete Shelveset, Remove Workspace) are the IDE's modal dialogs.
 - **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
+
+### My Work
+
+**My Work** (Team Explorer's Home, or TFVC: My Work) puts work aside and brings it back, as the classic IDE's:
+
+- **Suspend** moves the included changes and their comment to a shelveset on the server, named `Suspended - <description>`, and takes them out of your workspace. Excluded changes stay. Without a description, the comment's first line names it.
+- **Suspended Work** lists them. **Resume** brings the changes and the comment back, then deletes the shelveset. With work in progress it asks first: suspend that, or bring the changes in beside it. When a conflict is left to resolve, the shelveset stays until you delete it.
+- **View Changes** (or a double-click) shows a suspended shelveset's files, and **Delete…** removes it after asking.
+
+Suspended work is an ordinary shelveset, so another computer's Codalus or the classic IDE's Find Shelvesets has it too. The list has only the work suspended here in Codalus: bring back any other shelveset with Find Shelvesets. The open documents, breakpoints and window layout aren't kept.
 
 ### Resolving conflicts
 
@@ -75,7 +87,13 @@ Reading folders, properties, history and shelvesets doesn't wait for the workspa
 
 Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** channel (TFVC: Show Output).
 
-Not yet: work items in the IDE (Home's Work Items and Builds open the web portal), My Work, and check-in policies. When they're planned: [docs/roadmap.md](docs/roadmap.md).
+### Limits
+
+- tf checks policies and notes only when it checks in, so the warnings appear after **Check In**, not before.
+- tf can't associate a work item itself. A policy that requires one always fails with tf: name the items in Related Work Items, and override it.
+- Team Explorer Everywhere evaluates only its own policies, not the ones installed for the classic IDE.
+- A check-in note can't have a semicolon: tf ends the value there.
+- Work items and builds open in the web portal, not in the IDE.
 
 ## Your tf
 
