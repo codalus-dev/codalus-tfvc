@@ -4,12 +4,15 @@ using Codalus.Plugins;
 namespace Codalus.Tfvc.Tf;
 
 /// <summary>tf failed: <see cref="Exception.Message"/> says why, in a line; <see cref="Details"/> is all it wrote.</summary>
-internal sealed class TfException(string message, string details, bool signIn = false) : Exception(message)
+internal sealed class TfException(string message, string details, bool signIn = false, TfStoppedCheckIn? stopped = null) : Exception(message)
 {
     public string Details { get; } = details;
 
     /// <summary>tf isn't signed in to the server (TF30063, TF400813): signing in with tf fixes it.</summary>
     public bool SignIn { get; } = signIn;
+
+    /// <summary>The policies and check-in notes that stopped a check-in, when they did.</summary>
+    public TfStoppedCheckIn? Stopped { get; } = stopped;
 }
 
 /// <summary>
@@ -328,21 +331,33 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     /// ("Changeset #12 checked in.").
     /// </summary>
     public Task<string> CheckInAsync(string root, string comment, IReadOnlyList<string>? paths, CancellationToken cancellationToken) =>
-        CheckInAsync([root], comment, paths, cancellationToken);
+        CheckInAsync([root], new TfCheckInDetails(comment), paths, cancellationToken);
 
     /// <summary>Checks in every pending change under each of <paramref name="roots"/>, or only <paramref name="paths"/>.</summary>
-    public async Task<string> CheckInAsync(IReadOnlyList<string> roots, string comment, IReadOnlyList<string>? paths, CancellationToken cancellationToken)
+    /// <exception cref="TfException">tf failed; with <see cref="TfException.Stopped"/> when policies or notes stopped it.</exception>
+    public async Task<string> CheckInAsync(IReadOnlyList<string> roots, TfCheckInDetails details, IReadOnlyList<string>? paths, CancellationToken cancellationToken)
     {
         var root = roots[0];
-        // The comment goes through a file (@file): it may span lines, and no quoting survives every system's command line.
-        var commentFile = Path.Combine(Path.GetTempPath(), "codalus-tfvc-" + Guid.NewGuid().ToString("N") + ".txt");
+        // The texts go through files (@file): they may span lines, and no quoting survives every system's command line.
+        List<string> files = [];
         try
         {
             List<string> args = paths is null ? ["checkin", "-recursive", "-noprompt"] : ["checkin", "-noprompt"];
-            if (!string.IsNullOrWhiteSpace(comment))
+            await AddAsync("-comment:@", details.Comment).ConfigureAwait(false);
+            await AddAsync("-override:@", details.OverrideReason).ConfigureAwait(false);
+            await AddAsync("-notes:@", string.Join(";\n", (details.Notes ?? new Dictionary<string, string>()).Where(n => !string.IsNullOrWhiteSpace(n.Value)).Select(n => $"{n.Key}={n.Value.Trim()}"))).ConfigureAwait(false);
+
+            async Task AddAsync(string option, string? text)
             {
-                await File.WriteAllTextAsync(commentFile, comment.Trim(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                args.Add("-comment:@" + commentFile);
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return;
+                }
+
+                var file = Path.Combine(Path.GetTempPath(), "codalus-tfvc-" + Guid.NewGuid().ToString("N") + ".txt");
+                files.Add(file);
+                await File.WriteAllTextAsync(file, text.Trim(), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+                args.Add(option + file);
             }
 
             if (paths is null)
@@ -355,11 +370,27 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             }
 
             var result = await RunAsync(root, cancellationToken, [.. args]).ConfigureAwait(false);
-            return result.ExitCode == 0 ? LastLine(result.Output) : throw Failure("Check In", result);
+            var all = result.Output + "\n" + result.Error;
+            if (TfStoppedCheckIn.CheckedIn(all) is { } changeset)
+            {
+                return changeset; // whatever the exit code: an overridden policy is still an error to tf
+            }
+
+            if (result.ExitCode == 0)
+            {
+                return LastLine(result.Output);
+            }
+
+            throw TfStoppedCheckIn.Parse(all) is { } stopped
+                ? new TfException($"Check In was stopped: {(stopped.Policies.Count > 0 ? stopped.Policies[0] : $"the check-in note {stopped.Notes[0]} needs a value.")} See Pending Changes in Team Explorer.", all.Trim(), stopped: stopped)
+                : Failure("Check In", result);
         }
         finally
         {
-            File.Delete(commentFile);
+            foreach (var file in files)
+            {
+                File.Delete(file);
+            }
         }
     }
 

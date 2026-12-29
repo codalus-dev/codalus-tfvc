@@ -166,7 +166,7 @@ internal sealed class WorkspaceConnector(IPluginContext context, WorkspaceManage
             }
 
             value = typed;
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, $"TFVC: {typed} isn't a collection's URL (https://…).", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, $"TFVC: {typed} isn't a collection's URL (https://…).");
         }
     }
 
@@ -222,7 +222,7 @@ internal sealed class WorkspaceConnector(IPluginContext context, WorkspaceManage
             value = typed.Trim();
             if (!Path.IsPathFullyQualified(value))
             {
-                await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, $"TFVC: {value} isn't a full path.", cancellationToken: cancellationToken).ConfigureAwait(false);
+                context.Window.Notify(NotificationSeverity.Warning, $"TFVC: {value} isn't a full path.");
                 continue;
             }
 

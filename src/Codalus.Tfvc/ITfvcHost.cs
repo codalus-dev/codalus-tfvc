@@ -8,6 +8,9 @@ internal interface ITfvcHost
     /// <summary>The current workspace: the open solution's, or the one picked in a Workspace drop-down.</summary>
     TfvcWorkspace? Workspace { get; }
 
+    /// <summary>The plugin's own data folder.</summary>
+    string DataFolder { get; }
+
     /// <summary>Why there's no workspace, when there isn't.</summary>
     string? Problem { get; }
 

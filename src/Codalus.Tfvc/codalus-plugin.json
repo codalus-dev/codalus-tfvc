@@ -1,9 +1,9 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.4.0-preview.1",
+  "version": "0.5.0-preview.1",
   "displayName": "TFVC",
   "publisher": "codalus",
-  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
+  "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home, My Work and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
   "engines": {
     "codalus": "^1.8.0"
   },
@@ -52,6 +52,16 @@
       {
         "id": "tfvc.findShelvesets",
         "title": "Find Shelvesets",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.myWork",
+        "title": "My Work",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.resume",
+        "title": "Resume",
         "category": "TFVC"
       },
       {
@@ -294,6 +304,10 @@
           "when": "false"
         },
         {
+          "command": "tfvc.resume",
+          "when": "false"
+        },
+        {
           "command": "tfvc.unshelve",
           "when": "false"
         },
@@ -510,9 +524,14 @@
           "when": "view == tfvc.teamExplorer && (viewTable == included || viewTable == excluded) && viewRowContext == changed"
         },
         {
+          "command": "tfvc.resume",
+          "group": "0_resume",
+          "when": "view == tfvc.teamExplorer && viewTable == suspended"
+        },
+        {
           "command": "tfvc.openShelveset",
           "group": "1_open",
-          "when": "view == tfvc.teamExplorer && viewTable == shelvesets"
+          "when": "view == tfvc.teamExplorer && (viewTable == shelvesets || viewTable == suspended)"
         },
         {
           "command": "tfvc.unshelve",
@@ -524,7 +543,7 @@
           "command": "tfvc.deleteShelveset",
           "group": "2_shelveset",
           "order": 2,
-          "when": "view == tfvc.teamExplorer && viewTable == shelvesets"
+          "when": "view == tfvc.teamExplorer && (viewTable == shelvesets || viewTable == suspended)"
         },
         {
           "command": "tfvc.compareShelved",

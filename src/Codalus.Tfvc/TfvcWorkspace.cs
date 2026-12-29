@@ -209,13 +209,13 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task AcceptAsync(string message, CancellationToken cancellationToken) => await CheckInAsync(message, cancellationToken).ConfigureAwait(false);
+    public async Task AcceptAsync(string message, CancellationToken cancellationToken) => await CheckInAsync(new TfCheckInDetails(message), cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Checks in the included changes: all of them in <see cref="Roots"/> when none is excluded, else the included files
     /// by name. Returns tf's last line ("Changeset #12 checked in.").
     /// </summary>
-    public async Task<string> CheckInAsync(string message, CancellationToken cancellationToken)
+    public async Task<string> CheckInAsync(TfCheckInDetails details, CancellationToken cancellationToken)
     {
         var included = IncludedChanges;
         if (included.Count == 0)
@@ -231,7 +231,7 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
         try
         {
-            return await Tf.CheckInAsync(Roots, message, paths, cancellationToken).ConfigureAwait(false);
+            return await Tf.CheckInAsync(Roots, details, paths, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0-preview.1
+
+A preview to try on a real TFVC server, with everything in 0.4.0-preview.1. Needs Codalus IDE 1.6 or later (plugin API 1.8.0).
+
+- **My Work**, a page of Team Explorer: **Suspend** moves the included changes and their comment to a shelveset and takes them out of the workspace, and **Resume** brings them back and deletes it. With work in progress, Resume asks whether to suspend that first. A shelveset whose changes left a conflict stays.
+- **Related Work Items** on Pending Changes: work item numbers go in the comment as `#123`, and the server links them when you check in.
+- **Check-in policies and notes**: when tf stops a check-in, Pending Changes says which policies failed, with a reason to **Override and Check In**, and asks for the check-in notes that need a value.
+- **Fixed: Check In, Shelve and other buttons stayed disabled** after a warning until you closed its notification.
+
 ## 0.4.0-preview.1
 
 A preview to try on a real TFVC server before 0.4.0. Needs Codalus IDE 1.6 or later (plugin API 1.8.0). It has all of 0.3.0, which wasn't released on its own.

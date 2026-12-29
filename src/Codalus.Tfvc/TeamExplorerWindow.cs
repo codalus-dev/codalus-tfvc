@@ -18,7 +18,7 @@ namespace Codalus.Tfvc;
 /// The trees' rows are files (their paths are the ids) and folders (<c>folder:&lt;path&gt;</c>), with a row menu
 /// (<c>view/row</c>). A button stays disabled while what it started runs.
 /// </summary>
-internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
+internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost host)
 {
     /// <summary>The tool window's id: the <c>view</c> context key of its row menus.</summary>
     public const string ViewId = "tfvc.teamExplorer";
@@ -31,6 +31,9 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
     public const string ConflictsTable = "conflicts";
     public const string FolderPrefix = "folder:";
 
+    /// <summary>The links to related work items' pages: <c>workItem:123</c>.</summary>
+    private const string WorkItemPrefix = "workItem:";
+
     internal enum Page
     {
         Home,
@@ -41,6 +44,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         Shelvesets,
         Shelveset,
         Conflicts,
+        MyWork,
     }
 
     /// <summary>A conflict's resolutions: the page's buttons, and its row menu's <c>tfvc.conflict.*</c> commands.</summary>
@@ -154,6 +158,29 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("navRefresh", "click"):
                 host.Solutions.Forget();
                 await context.Commands.ExecuteAsync("tfvc.refresh", cancellationToken).ConfigureAwait(false);
+                await RefreshMyWorkAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case ("myWork", "click"):
+                await ShowMyWorkAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case (var id, "change") when id.StartsWith("suspendName:", StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _suspendName = e.Value ?? string.Empty;
+                }
+
+                break;
+            case ("suspend", "click"):
+                await SuspendAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case ("resume", "click"):
+                await ResumeAsync(SelectedSuspended(), cancellationToken).ConfigureAwait(false);
+                break;
+            case ("viewSuspended", "click"):
+                await OpenShelvesetAsync((SelectedSuspended() ?? throw new TfvcMessage("Select the suspended work first.")).Spec, cancellationToken).ConfigureAwait(false);
+                break;
+            case ("deleteSuspended", "click"):
+                await DeleteShelvesetAsync(SelectedSuspended() ?? throw new TfvcMessage("Select the suspended work first."), cancellationToken).ConfigureAwait(false);
                 break;
             case ("navHome", "click"):
                 Show(Page.Home);
@@ -210,12 +237,36 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("checkIn", "click"):
                 await CheckInAsync(cancellationToken).ConfigureAwait(false);
                 break;
+            case ("overrideCheckIn", "click"):
+                await CheckInAsync(cancellationToken, overriding: true).ConfigureAwait(false);
+                break;
+            case (var id, "change") when id.StartsWith("overrideReason:", StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _overrideReason = e.Value ?? string.Empty;
+                }
+
+                break;
+            case (var id, "change") when id.StartsWith(NotePrefix, StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _notes[id[NotePrefix.Length..]] = e.Value ?? string.Empty;
+                }
+
+                break;
             case (var id, "submit") when id.StartsWith("comment:", StringComparison.Ordinal):
                 SetComment(e.Value);
                 await CheckInAsync(cancellationToken).ConfigureAwait(false);
                 break;
             case (var id, "change") when id.StartsWith("comment:", StringComparison.Ordinal) || id.StartsWith("shelveComment:", StringComparison.Ordinal):
                 SetComment(e.Value);
+                Render(); // Related Work Items lists the numbers it names
+                break;
+            case ("relatedWorkItems", "change"):
+                await SetWorkItemsAsync(e.Value, cancellationToken).ConfigureAwait(false);
+                break;
+            case (var id, "click") when id.StartsWith(WorkItemPrefix, StringComparison.Ordinal) && ProjectUrl(id) is { } url:
+                await context.Commands.ExecuteAsync("workbench.openExternal", cancellationToken, url).ConfigureAwait(false);
                 break;
             case (var id, "change") when id.StartsWith("shelveName:", StringComparison.Ordinal):
                 lock (_lock)
@@ -297,7 +348,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case ("deleteShelveset", "click") when _shelveset is { } shelveset:
                 await DeleteShelvesetAsync(shelveset, cancellationToken).ConfigureAwait(false);
                 break;
-            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable or ConflictsTable, "select"):
+            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable or ConflictsTable or SuspendedTable, "select"):
                 lock (_lock)
                 {
                     _selected[e.ElementId] = [.. (e.Value ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
@@ -310,7 +361,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             case (DetectedTable, "activate") when e.Value is { } id && File.Exists(id):
                 await context.Commands.ExecuteAsync("workbench.openFile", cancellationToken, id).ConfigureAwait(false);
                 break;
-            case (ShelvesetsTable, "activate") when e.Value is { } spec:
+            case (ShelvesetsTable or SuspendedTable, "activate") when e.Value is { } spec:
                 await OpenShelvesetAsync(spec, cancellationToken).ConfigureAwait(false);
                 break;
             case (ShelvedTable, "activate") when e.Value is { } serverPath && !serverPath.StartsWith(FolderPrefix, StringComparison.Ordinal):
@@ -372,7 +423,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 
     public async Task OpenShelvesetAsync(string spec, CancellationToken cancellationToken)
     {
-        if (Workspace is not { } current || _shelvesets.FirstOrDefault(s => s.Spec == spec) is not { } shelveset)
+        if (Workspace is not { } current || ShelvesetOf(spec) is not { } shelveset)
         {
             return;
         }
@@ -384,15 +435,21 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 
     public async Task UnshelveAsync(TfShelveset shelveset, CancellationToken cancellationToken)
     {
-        if (Workspace is not { } current)
+        if (Workspace is not { } current || await BringBackAsync(current, shelveset, $"Unshelving {shelveset.Name}", cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
+        context.Window.Notify(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.");
+    }
+
+    /// <summary>Unshelves into the workspace and shows Pending Changes; true when conflicts are left to resolve (said already).</summary>
+    private async Task<bool> BringBackAsync(TfvcWorkspace current, TfShelveset shelveset, string title, CancellationToken cancellationToken)
+    {
         TfException? failure = null;
         try
         {
-            await context.Window.WithProgressAsync($"Unshelving {shelveset.Name}", async (_, ct) =>
+            await context.Window.WithProgressAsync(title, async (_, ct) =>
             {
                 await current.Tf.UnshelveAsync(current.Root, shelveset, ct).ConfigureAwait(false);
                 return true;
@@ -421,12 +478,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 
         Current = Page.Pending;
         Render();
-        if (left)
-        {
-            return;
-        }
-
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
+        return left;
     }
 
     public async Task DeleteShelvesetAsync(TfShelveset shelveset, CancellationToken cancellationToken)
@@ -452,6 +504,19 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
 
         await current.Tf.DeleteShelvesetAsync(current.Root, shelveset, cancellationToken).ConfigureAwait(false);
         _shelveset = null;
+        bool fromMyWork;
+        lock (_lock)
+        {
+            fromMyWork = Current == Page.MyWork || _back.Contains(Page.MyWork);
+        }
+
+        SuspendedWork.KeepComment(host.DataFolder, current.Info.Collection, shelveset.Name, string.Empty);
+        if (fromMyWork)
+        {
+            await ShowMyWorkAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         Current = Page.Shelvesets;
         await FindShelvesetsAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -485,7 +550,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
     }
 
-    public TfShelveset? ShelvesetOf(string spec) => _shelvesets.FirstOrDefault(s => s.Spec == spec);
+    public TfShelveset? ShelvesetOf(string spec) => _shelvesets.Concat(_suspended ?? []).FirstOrDefault(s => s.Spec == spec);
 
     private void SetComment(string? value)
     {
@@ -493,6 +558,23 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         {
             _comment = value ?? string.Empty;
         }
+    }
+
+    /// <summary>Related Work Items was edited: the comment names those numbers.</summary>
+    private async Task SetWorkItemsAsync(string? value, CancellationToken cancellationToken)
+    {
+        if (WorkItemReferences.Parse(value) is not { } numbers)
+        {
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: Related Work Items takes numbers, such as 123, 456.");
+            return;
+        }
+
+        lock (_lock)
+        {
+            _comment = WorkItemReferences.Set(_comment, numbers);
+        }
+
+        Render();
     }
 
     private List<string> Selected(string table)
@@ -503,45 +585,65 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
     }
 
-    private async Task CheckInAsync(CancellationToken cancellationToken)
+    private async Task CheckInAsync(CancellationToken cancellationToken, bool overriding = false)
     {
         if (Workspace is not { } current)
         {
             return;
         }
 
-        string comment;
+        TfCheckInDetails details;
         lock (_lock)
         {
-            comment = _comment;
+            details = new TfCheckInDetails(_comment, overriding ? _overrideReason.Trim() : null, new Dictionary<string, string>(_notes, StringComparer.Ordinal));
+        }
+
+        if (Refuse(details) is { } why)
+        {
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: " + why);
+            return;
         }
 
         string done;
         try
         {
-            done = await context.Window.WithProgressAsync("Checking in", (_, ct) => current.CheckInAsync(comment, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
+            done = await context.Window.WithProgressAsync("Checking in", (_, ct) => current.CheckInAsync(details, ct), cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: " + ex.Message);
+            return;
+        }
+        catch (TfException ex) when (ex.Stopped is { } stopped)
+        {
+            // The page says why, and takes the reason or the notes.
+            lock (_lock)
+            {
+                _stopped = (current.Info.Name, stopped);
+            }
+
+            Show(Page.Pending);
             return;
         }
 
         lock (_lock)
         {
+            _stopped = null;
+            _overrideReason = string.Empty;
+            _notes.Clear();
             _comment = string.Empty;
             _generation++;
         }
 
         Render();
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Checked in."), cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Checked in."));
     }
 
     private async Task PromoteAsync(List<string> paths, CancellationToken cancellationToken)
     {
         if (paths.Count == 0)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: select the files to promote, or Promote All.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Info, "TFVC: select the files to promote, or Promote All.");
             return;
         }
 
@@ -569,7 +671,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         var included = current.IncludedChanges;
         if (name.Length == 0 || included.Count == 0)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, name.Length == 0 ? "TFVC: name the shelveset." : "TFVC: there are no included changes to shelve.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, name.Length == 0 ? "TFVC: name the shelveset." : "TFVC: there are no included changes to shelve.");
             return;
         }
 
@@ -589,7 +691,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
         Current = Page.Pending;
         Render();
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : $"Shelved {name}."), cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : $"Shelved {name}."));
     }
 
     private async Task FindShelvesetsAsync(CancellationToken cancellationToken)
@@ -628,6 +730,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             Page.Shelvesets => "Find Shelvesets",
             Page.Shelveset => "Shelveset Details",
             Page.Conflicts => "Resolve Conflicts",
+            Page.MyWork => "My Work",
             _ => "Pending Changes",
         };
         var navigation = ViewNode.Toolbar(
@@ -662,6 +765,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         var web = current.Info.Collection is not null && project is not null;
         List<ViewNode> tiles =
         [
+            ViewNode.Tile("myWork", "My Work", "account"),
             ViewNode.Tile("pendingChanges", "Pending Changes", "document-check"),
             ViewNode.Tile("sourceControlExplorer", "Source Control Explorer", "repository"),
         ];
@@ -726,6 +830,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             Page.Shelve => ShelvePage(current),
             Page.Shelvesets => ShelvesetsPage(),
             Page.Conflicts => ConflictsPage(current),
+            Page.MyWork => MyWorkPage(current),
             Page.Shelveset when _shelveset is { } shelveset => ShelvesetPage(current, shelveset),
             _ => PendingPage(current),
         };
@@ -762,8 +867,10 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             .. current.Conflicts.Count > 0
                 ? [ViewNode.Row(ViewNode.Label(current.Conflicts.Count == 1 ? "1 file has a conflict: resolve it before you check in." : $"{current.Conflicts.Count} files have conflicts: resolve them before you check in.", "error"), ViewNode.Link("conflicts", "Resolve Conflicts"))]
                 : Array.Empty<ViewNode>(),
+            .. StoppedCheckIn(current),
             ViewNode.Heading("Comment"),
             ViewNode.TextArea("comment:" + Generation, comment, "Enter a check-in comment (Ctrl+Enter checks in)"),
+            .. RelatedWorkItems(current, comment),
             ViewNode.Heading($"Included Changes ({included.Count})"),
             ViewNode.Row(
                 ViewNode.Link("excludeAll", "Exclude All") with { Disabled = included.Count == 0 },
@@ -787,6 +894,21 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
         }
 
         return ViewNode.Stack([.. children]);
+    }
+
+    /// <summary>The work items the comment names, to edit and to open on the web portal.</summary>
+    private static ViewNode[] RelatedWorkItems(TfvcWorkspace current, string comment)
+    {
+        var numbers = WorkItemReferences.Of(comment);
+        var linked = current.Info.Collection is not null && numbers.Count > 0;
+        return
+        [
+            ViewNode.Heading($"Related Work Items ({numbers.Count})"),
+            ViewNode.TextBox("relatedWorkItems", WorkItemReferences.Format(numbers), "Work item numbers: 123, 456"),
+            linked
+                ? ViewNode.Row([.. numbers.Select(n => ViewNode.Link(WorkItemPrefix + n.ToString(CultureInfo.InvariantCulture), "#" + n.ToString(CultureInfo.InvariantCulture)))])
+                : ViewNode.Label("They go in the comment as #123, and the server links them when you check in.", "muted"),
+        ];
     }
 
     /// <summary>
@@ -959,6 +1081,7 @@ internal sealed class TeamExplorer(IPluginContext context, ITfvcHost host)
             "workItems" => root + "_workitems",
             "builds" => root + "_build",
             "taskBoard" => root + "_backlogs/TaskBoard",
+            _ when page.StartsWith(WorkItemPrefix, StringComparison.Ordinal) => root + "_workitems/edit/" + page[WorkItemPrefix.Length..],
             _ => root,
         };
     }

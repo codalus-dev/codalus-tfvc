@@ -159,6 +159,19 @@ public sealed class TfvcPlugin : ICodalusPlugin
             return null;
         });
 
+        Register("tfvc.myWork", async (_, ct) =>
+        {
+            await RequireWorkspaceAsync(ct).ConfigureAwait(false);
+            await ShowWindowAsync(TeamExplorer.Page.MyWork, ct).ConfigureAwait(false);
+            await _window.ShowMyWorkAsync(ct).ConfigureAwait(false);
+            return null;
+        });
+        Register("tfvc.resume", async (invocation, ct) =>
+        {
+            await _window.ResumeAsync(ShelvesetArgument(invocation), ct).ConfigureAwait(false);
+            return null;
+        });
+
         // The shelveset pages' row menus: the shelvesets' name;owner, the shelved files' server paths.
         Register("tfvc.openShelveset", async (invocation, ct) =>
         {
@@ -795,6 +808,8 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private sealed class Host(TfvcPlugin plugin) : ITfvcHost
     {
         public TfvcWorkspace? Workspace => plugin.Workspace;
+
+        public string DataFolder => plugin.DataFolder;
 
         public string? Problem => plugin._problem;
 
