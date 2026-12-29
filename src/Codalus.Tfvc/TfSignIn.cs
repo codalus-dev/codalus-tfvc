@@ -45,7 +45,7 @@ internal sealed class TfSignIn(IPluginContext context)
         }
         catch (NotSupportedException)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Error, $"TFVC: run \"tf workspaces -collection:{collection}\" in a terminal to sign in, then try again.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Error, $"TFVC: run \"tf workspaces -collection:{collection}\" in a terminal to sign in, then try again.");
             return false;
         }
 
@@ -56,7 +56,7 @@ internal sealed class TfSignIn(IPluginContext context)
             return true;
         }
 
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Error, $"TFVC: tf's sign-in didn't finish (exit code {exitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}).", cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Error, $"TFVC: tf's sign-in didn't finish (exit code {exitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}).");
         return false;
     }
 }

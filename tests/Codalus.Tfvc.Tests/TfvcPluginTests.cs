@@ -506,7 +506,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
             RefreshDelay = TimeSpan.Zero,
             DataFolder = Path.Combine(_work, "data"),
         };
-        await _plugin.ActivateAsync(_context, Ct);
+        await _plugin.ActivateAsync(_activatedWith ?? _context, Ct);
         await _plugin.WhenIdleAsync();
         if (_context.Window.FindElement(TeamExplorer.ViewId, "pendingChanges") is not null)
         {

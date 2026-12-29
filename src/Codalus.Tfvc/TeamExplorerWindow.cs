@@ -440,7 +440,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             return;
         }
 
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.");
     }
 
     /// <summary>Unshelves into the workspace and shows Pending Changes; true when conflicts are left to resolve (said already).</summary>
@@ -565,7 +565,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
     {
         if (WorkItemReferences.Parse(value) is not { } numbers)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: Related Work Items takes numbers, such as 123, 456.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: Related Work Items takes numbers, such as 123, 456.");
             return;
         }
 
@@ -600,7 +600,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
 
         if (Refuse(details) is { } why)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + why, cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: " + why);
             return;
         }
 
@@ -611,7 +611,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         }
         catch (InvalidOperationException ex)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: " + ex.Message, cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: " + ex.Message);
             return;
         }
         catch (TfException ex) when (ex.Stopped is { } stopped)
@@ -636,14 +636,14 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         }
 
         Render();
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Checked in."), cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : "Checked in."));
     }
 
     private async Task PromoteAsync(List<string> paths, CancellationToken cancellationToken)
     {
         if (paths.Count == 0)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: select the files to promote, or Promote All.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Info, "TFVC: select the files to promote, or Promote All.");
             return;
         }
 
@@ -671,7 +671,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         var included = current.IncludedChanges;
         if (name.Length == 0 || included.Count == 0)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, name.Length == 0 ? "TFVC: name the shelveset." : "TFVC: there are no included changes to shelve.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, name.Length == 0 ? "TFVC: name the shelveset." : "TFVC: there are no included changes to shelve.");
             return;
         }
 
@@ -691,7 +691,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
         Current = Page.Pending;
         Render();
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : $"Shelved {name}."), cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, "TFVC: " + (done.Length > 0 ? done : $"Shelved {name}."));
     }
 
     private async Task FindShelvesetsAsync(CancellationToken cancellationToken)

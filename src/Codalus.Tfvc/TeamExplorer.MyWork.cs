@@ -59,7 +59,7 @@ internal sealed partial class TeamExplorer
         var included = current.IncludedChanges;
         if (included.Count == 0)
         {
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, "TFVC: there are no included changes to suspend.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, "TFVC: there are no included changes to suspend.");
             return false;
         }
 
@@ -84,7 +84,7 @@ internal sealed partial class TeamExplorer
 
         await current.RefreshAsync(cancellationToken).ConfigureAwait(false);
         await FindSuspendedAsync(cancellationToken).ConfigureAwait(false);
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Suspended {name[SuspendedWork.Prefix.Length..]}. Resume it from My Work.", cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, $"TFVC: Suspended {name[SuspendedWork.Prefix.Length..]}. Resume it from My Work.");
         return true;
     }
 
@@ -128,7 +128,7 @@ internal sealed partial class TeamExplorer
         if (left)
         {
             Render();
-            await context.Window.ShowNotificationAsync(NotificationSeverity.Warning, $"TFVC: {description} is back, with conflicts to resolve. Its shelveset stays in My Work: delete it when you don't need it any more.", cancellationToken: cancellationToken).ConfigureAwait(false);
+            context.Window.Notify(NotificationSeverity.Warning, $"TFVC: {description} is back, with conflicts to resolve. Its shelveset stays in My Work: delete it when you don't need it any more.");
             return;
         }
 
@@ -136,7 +136,7 @@ internal sealed partial class TeamExplorer
         SuspendedWork.KeepComment(host.DataFolder, current.Info.Collection, shelveset.Name, string.Empty);
         _suspended = [.. (_suspended ?? []).Where(s => s.Spec != shelveset.Spec)];
         Show(Page.Pending);
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Resumed {description}.", cancellationToken: cancellationToken).ConfigureAwait(false);
+        context.Window.Notify(NotificationSeverity.Info, $"TFVC: Resumed {description}.");
     }
 
     /// <summary>The suspended work the page's buttons are for: the selected row, or the only one.</summary>
@@ -167,7 +167,7 @@ internal sealed partial class TeamExplorer
         ];
         if (included > 0)
         {
-            nodes.Add(ViewNode.TextBox("suspendName:" + Generation, name, SuspendedWork.Suggest(comment, included)));
+            nodes.Add(ViewNode.TextBox("suspendName:" + Generation, name, $"Description (empty: {SuspendedWork.Suggest(comment, included)})"));
             nodes.Add(ViewNode.Row(ViewNode.Button("suspend", "Suspend", primary: true)));
             nodes.Add(ViewNode.Label(
                 "Suspend moves the included changes and their comment to a shelveset on the server, and takes them out of your workspace."
