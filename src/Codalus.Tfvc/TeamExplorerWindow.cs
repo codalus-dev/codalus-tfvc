@@ -44,6 +44,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         Shelvesets,
         Shelveset,
         Conflicts,
+        MyWork,
     }
 
     /// <summary>A conflict's resolutions: the page's buttons, and its row menu's <c>tfvc.conflict.*</c> commands.</summary>
@@ -157,6 +158,29 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             case ("navRefresh", "click"):
                 host.Solutions.Forget();
                 await context.Commands.ExecuteAsync("tfvc.refresh", cancellationToken).ConfigureAwait(false);
+                await RefreshMyWorkAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case ("myWork", "click"):
+                await ShowMyWorkAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case (var id, "change") when id.StartsWith("suspendName:", StringComparison.Ordinal):
+                lock (_lock)
+                {
+                    _suspendName = e.Value ?? string.Empty;
+                }
+
+                break;
+            case ("suspend", "click"):
+                await SuspendAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            case ("resume", "click"):
+                await ResumeAsync(SelectedSuspended(), cancellationToken).ConfigureAwait(false);
+                break;
+            case ("viewSuspended", "click"):
+                await OpenShelvesetAsync((SelectedSuspended() ?? throw new TfvcMessage("Select the suspended work first.")).Spec, cancellationToken).ConfigureAwait(false);
+                break;
+            case ("deleteSuspended", "click"):
+                await DeleteShelvesetAsync(SelectedSuspended() ?? throw new TfvcMessage("Select the suspended work first."), cancellationToken).ConfigureAwait(false);
                 break;
             case ("navHome", "click"):
                 Show(Page.Home);
@@ -324,7 +348,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             case ("deleteShelveset", "click") when _shelveset is { } shelveset:
                 await DeleteShelvesetAsync(shelveset, cancellationToken).ConfigureAwait(false);
                 break;
-            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable or ConflictsTable, "select"):
+            case (IncludedTable or ExcludedTable or DetectedTable or ShelvesetsTable or ShelvedTable or ConflictsTable or SuspendedTable, "select"):
                 lock (_lock)
                 {
                     _selected[e.ElementId] = [.. (e.Value ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
@@ -337,7 +361,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             case (DetectedTable, "activate") when e.Value is { } id && File.Exists(id):
                 await context.Commands.ExecuteAsync("workbench.openFile", cancellationToken, id).ConfigureAwait(false);
                 break;
-            case (ShelvesetsTable, "activate") when e.Value is { } spec:
+            case (ShelvesetsTable or SuspendedTable, "activate") when e.Value is { } spec:
                 await OpenShelvesetAsync(spec, cancellationToken).ConfigureAwait(false);
                 break;
             case (ShelvedTable, "activate") when e.Value is { } serverPath && !serverPath.StartsWith(FolderPrefix, StringComparison.Ordinal):
@@ -399,7 +423,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
 
     public async Task OpenShelvesetAsync(string spec, CancellationToken cancellationToken)
     {
-        if (Workspace is not { } current || _shelvesets.FirstOrDefault(s => s.Spec == spec) is not { } shelveset)
+        if (Workspace is not { } current || ShelvesetOf(spec) is not { } shelveset)
         {
             return;
         }
@@ -411,15 +435,21 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
 
     public async Task UnshelveAsync(TfShelveset shelveset, CancellationToken cancellationToken)
     {
-        if (Workspace is not { } current)
+        if (Workspace is not { } current || await BringBackAsync(current, shelveset, $"Unshelving {shelveset.Name}", cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
+        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Unshelves into the workspace and shows Pending Changes; true when conflicts are left to resolve (said already).</summary>
+    private async Task<bool> BringBackAsync(TfvcWorkspace current, TfShelveset shelveset, string title, CancellationToken cancellationToken)
+    {
         TfException? failure = null;
         try
         {
-            await context.Window.WithProgressAsync($"Unshelving {shelveset.Name}", async (_, ct) =>
+            await context.Window.WithProgressAsync(title, async (_, ct) =>
             {
                 await current.Tf.UnshelveAsync(current.Root, shelveset, ct).ConfigureAwait(false);
                 return true;
@@ -448,12 +478,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
 
         Current = Page.Pending;
         Render();
-        if (left)
-        {
-            return;
-        }
-
-        await context.Window.ShowNotificationAsync(NotificationSeverity.Info, $"TFVC: Unshelved {shelveset.Name}.", cancellationToken: cancellationToken).ConfigureAwait(false);
+        return left;
     }
 
     public async Task DeleteShelvesetAsync(TfShelveset shelveset, CancellationToken cancellationToken)
@@ -479,6 +504,19 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
 
         await current.Tf.DeleteShelvesetAsync(current.Root, shelveset, cancellationToken).ConfigureAwait(false);
         _shelveset = null;
+        bool fromMyWork;
+        lock (_lock)
+        {
+            fromMyWork = Current == Page.MyWork || _back.Contains(Page.MyWork);
+        }
+
+        SuspendedWork.KeepComment(host.DataFolder, current.Info.Collection, shelveset.Name, string.Empty);
+        if (fromMyWork)
+        {
+            await ShowMyWorkAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         Current = Page.Shelvesets;
         await FindShelvesetsAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -512,7 +550,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         }
     }
 
-    public TfShelveset? ShelvesetOf(string spec) => _shelvesets.FirstOrDefault(s => s.Spec == spec);
+    public TfShelveset? ShelvesetOf(string spec) => _shelvesets.Concat(_suspended ?? []).FirstOrDefault(s => s.Spec == spec);
 
     private void SetComment(string? value)
     {
@@ -692,6 +730,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             Page.Shelvesets => "Find Shelvesets",
             Page.Shelveset => "Shelveset Details",
             Page.Conflicts => "Resolve Conflicts",
+            Page.MyWork => "My Work",
             _ => "Pending Changes",
         };
         var navigation = ViewNode.Toolbar(
@@ -726,6 +765,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         var web = current.Info.Collection is not null && project is not null;
         List<ViewNode> tiles =
         [
+            ViewNode.Tile("myWork", "My Work", "account"),
             ViewNode.Tile("pendingChanges", "Pending Changes", "document-check"),
             ViewNode.Tile("sourceControlExplorer", "Source Control Explorer", "repository"),
         ];
@@ -790,6 +830,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
             Page.Shelve => ShelvePage(current),
             Page.Shelvesets => ShelvesetsPage(),
             Page.Conflicts => ConflictsPage(current),
+            Page.MyWork => MyWorkPage(current),
             Page.Shelveset when _shelveset is { } shelveset => ShelvesetPage(current, shelveset),
             _ => PendingPage(current),
         };

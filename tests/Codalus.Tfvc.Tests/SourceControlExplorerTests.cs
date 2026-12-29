@@ -277,7 +277,7 @@ public sealed partial class TfvcPluginTests
         Assert.Contains("Contoso", Texts(TeamExplorer.ViewId).Split('\n'));
         Assert.Contains("https://dev.azure.com/contoso/", Texts(TeamExplorer.ViewId).Split('\n'));
         Assert.Equal(
-            ["pendingChanges", "sourceControlExplorer", "workItems", "builds", "settings"],
+            ["myWork", "pendingChanges", "sourceControlExplorer", "workItems", "builds", "settings"],
             All(_context.Window.GetView(TeamExplorer.ViewId)!).Where(n => n.Style == "tile").Select(n => n.Id));
         Assert.True(_context.Window.FindElement(TeamExplorer.ViewId, "navBack")!.Disabled);
 
