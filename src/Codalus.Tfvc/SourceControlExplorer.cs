@@ -17,7 +17,7 @@ namespace Codalus.Tfvc;
 /// with a row menu (<c>view/row</c>, <c>viewRowContext</c> <c>file</c> or <c>folder</c>) whose commands are
 /// <c>tfvc.sce.*</c>, as the toolbar's buttons.
 /// </summary>
-internal sealed partial class SourceControlExplorer(IPluginContext context, ITfvcHost host, IOutputChannel output)
+internal sealed partial class SourceControlExplorer(IPluginContext context, ITfvcHost host, IOutputChannel output, HistoryWindow history)
 {
     /// <summary>The document's view id: the <c>view</c> context key of its row menus.</summary>
     public const string ViewId = "tfvc.sourceControlExplorer";
@@ -477,16 +477,6 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
         return item with { Children = [.. items.Where(i => i.IsFolder).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Select(i => Folder(i.ServerPath))] };
     }
 
-    /// <summary>
-    /// tf's date (English: tf.exe runs in English, "Friday, November 27, 2026 11:40:05 AM") as a short date and time in the
-    /// user's format, as the classic IDE shows it; tf's text when it isn't one. The invariant culture reads it: it has the
-    /// English names, and the IDE runs plugins in globalization-invariant mode, where no other culture can be looked up.
-    /// </summary>
-    internal static string ShortDate(string? text) =>
-        text is null ? string.Empty
-        : DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var date) ? date.ToString("g", CultureInfo.CurrentCulture)
-        : text;
-
     /// <summary>The right pane: the folder's local path over its items.</summary>
     private ViewNode Items(TfvcWorkspace workspace, string? folder)
     {
@@ -538,7 +528,7 @@ internal sealed partial class SourceControlExplorer(IPluginContext context, ITfv
                 string.Join(", ", kinds),
                 users.Count switch { 0 => string.Empty, 1 => users[0], _ => $"{users[0]} (+{users.Count - 1})" },
                 cloaked ? "Cloaked" : property?.Latest ?? (mine is { IsNew: true } ? "Yes" : string.Empty),
-                ShortDate(property?.LastModified),
+                TfDates.Current.Short(property?.LastModified),
             ]);
         }
 

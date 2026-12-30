@@ -1,6 +1,6 @@
 {
   "id": "codalus.tfvc",
-  "version": "0.5.0-preview.1",
+  "version": "0.5.0-preview.2",
   "displayName": "TFVC",
   "publisher": "codalus",
   "description": "TFVC (Team Foundation Version Control): Team Explorer with its Home, My Work and Pending Changes, the Source Control Explorer, check in, check out, undo, get latest, shelve, compare, branch and merge, through your own tf command-line client.",
@@ -127,6 +127,31 @@
       {
         "id": "tfvc.history",
         "title": "View History",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.changeset.view",
+        "title": "View This Version",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.changeset.compare",
+        "title": "Compare",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.changeset.compareLocal",
+        "title": "Compare with Local Version",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.changeset.details",
+        "title": "Changeset Details",
+        "category": "TFVC"
+      },
+      {
+        "id": "tfvc.changeset.get",
+        "title": "Get This Version",
         "category": "TFVC"
       },
       {
@@ -317,6 +342,26 @@
         },
         {
           "command": "tfvc.compareShelved",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.changeset.view",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.changeset.compare",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.changeset.compareLocal",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.changeset.details",
+          "when": "false"
+        },
+        {
+          "command": "tfvc.changeset.get",
           "when": "false"
         },
         {
@@ -551,6 +596,42 @@
           "when": "view == tfvc.teamExplorer && viewTable == shelved && viewRowContext != folder"
         },
         {
+          "command": "tfvc.changeset.compare",
+          "group": "1_compare",
+          "order": 1,
+          "when": "viewTable == tfvcChangesets && viewRowContext == file"
+        },
+        {
+          "command": "tfvc.changeset.compareLocal",
+          "group": "1_compare",
+          "order": 2,
+          "when": "viewTable == tfvcChangesets && viewRowContext == file"
+        },
+        {
+          "command": "tfvc.changeset.view",
+          "group": "2_open",
+          "order": 1,
+          "when": "viewTable == tfvcChangesets && viewRowContext == file"
+        },
+        {
+          "command": "tfvc.changeset.details",
+          "group": "2_open",
+          "order": 2,
+          "when": "viewTable == tfvcChangesets"
+        },
+        {
+          "command": "tfvc.changeset.get",
+          "group": "3_get",
+          "order": 1,
+          "when": "viewTable == tfvcChangesets"
+        },
+        {
+          "command": "tfvc.changeset.compare",
+          "group": "1_compare",
+          "order": 1,
+          "when": "viewTable == tfvcChangesetFiles"
+        },
+        {
           "command": "tfvc.sce.open",
           "group": "1_open",
           "order": 1,
@@ -719,6 +800,11 @@
           ],
           "default": "checkOut",
           "description": "Saving a file of a server workspace that isn't checked out (it's read-only) checks it out, asks, or saves it as another file."
+        },
+        "tfvc.pendNewFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "In a server workspace, files you add to the solution's folders while it's open are pended as adds, and files you delete as deletes. Off: they show as detected changes, for you to include. Build output and what .tfignore files name are left out. A local workspace's new files are always detected changes."
         },
         "tfvc.autoMerge": {
           "type": "boolean",

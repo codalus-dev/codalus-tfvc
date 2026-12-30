@@ -35,6 +35,9 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     public const string DetectedGroup = "detected";
 
     private readonly ISourceControl _sourceControl;
+    private readonly FileDetector _detector = new();
+    private readonly SemaphoreSlim _refreshing = new(1, 1);
+    private IReadOnlyList<string>? _detectIn;
     private TfStatus _status = TfStatus.Empty;
     private IReadOnlyList<TfConflict> _conflicts = [];
 
@@ -115,6 +118,14 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         return rest.Length == 0 ? mapping.LocalPath : Path.Combine(mapping.LocalPath, rest.Replace('/', Path.DirectorySeparatorChar));
     }
 
+    /// <summary>The server path of a local one (its deepest mapping), or null when it isn't in a working folder.</summary>
+    public string? ServerPathOf(string path)
+    {
+        var mapping = Info.Mappings.Where(m => IsUnder(path, m.LocalPath)).MaxBy(m => m.LocalPath.Length);
+        var relative = mapping is null ? null : Path.GetRelativePath(mapping.LocalPath, path).Replace(Path.DirectorySeparatorChar, '/');
+        return relative is null ? null : relative == "." ? mapping!.ServerPath : mapping!.ServerPath.TrimEnd('/') + "/" + relative;
+    }
+
     private static List<string> RootsOf(TfWorkspaceInfo info, string root)
     {
         List<string> roots = [root];
@@ -150,12 +161,80 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
     /// <summary>The detected change of <paramref name="path"/>, if any.</summary>
     public TfChange? DetectedChange(string path) => Status.Detected.FirstOrDefault(c => SamePath(c.LocalPath, path));
 
+    /// <summary>
+    /// The solution's folders, where a server workspace's new and deleted files are looked for (<see cref="FileDetector"/>);
+    /// null in a local workspace, whose tf finds them.
+    /// </summary>
+    public IReadOnlyList<string>? DetectIn
+    {
+        get => Volatile.Read(ref _detectIn);
+        set => Volatile.Write(ref _detectIn, value);
+    }
+
+    /// <summary>
+    /// Whether files added or deleted while the solution is open are pended by themselves (<c>tfvc.pendNewFiles</c>), as the
+    /// classic IDE does in a server workspace. Off, they're detected changes, for the user to include.
+    /// </summary>
+    internal Func<bool> PendNewFiles { get; init; } = () => true;
+
+    /// <summary>More files than this at once are no one's typing (a folder copied, a branch switched): they're only detected.</summary>
+    internal const int MaxPendedAtOnce = 200;
+
+    private async Task<TfStatus> ReadStatusAsync(CancellationToken cancellationToken)
+    {
+        var status = await Tf.GetStatusAsync(Roots, cancellationToken).ConfigureAwait(false);
+        if (DetectIn is not { } folders)
+        {
+            return status;
+        }
+
+        try
+        {
+            var (detected, fresh) = await _detector.DetectAsync(this, folders, status, cancellationToken).ConfigureAwait(false);
+            if (fresh.Count is 0 or > MaxPendedAtOnce || !PendNewFiles())
+            {
+                return status with { Detected = detected };
+            }
+
+            foreach (var kind in fresh.GroupBy(c => c.ChangeTypes[0]))
+            {
+                foreach (var paths in kind.Select(c => c.LocalPath).Chunk(MaxCommandLine / MaxPathLength))
+                {
+                    try
+                    {
+                        await (kind.Key == "add" ? Tf.AddAsync(paths, cancellationToken) : Tf.DeleteAsync(paths, cancellationToken)).ConfigureAwait(false);
+                    }
+                    catch (TfException ex) when (!ex.SignIn)
+                    {
+                        // The TFVC output says what tf said; the files it wouldn't take stay detected.
+                    }
+                }
+            }
+
+            status = await Tf.GetStatusAsync(Roots, cancellationToken).ConfigureAwait(false);
+            return status with { Detected = (await _detector.DetectAsync(this, folders, status, cancellationToken).ConfigureAwait(false)).Detected };
+        }
+        catch (TfException ex) when (!ex.SignIn)
+        {
+            return status with { Detected = Status.Detected }; // the pending changes are known all the same
+        }
+    }
+
     /// <summary>Reads the changes again (<c>tf status</c>) and shows them.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        var status = await Tf.GetStatusAsync(Roots, cancellationToken).ConfigureAwait(false);
-        Excluded.KeepOnly(status.Pending.Select(c => c.LocalPath));
-        Volatile.Write(ref _status, status);
+        await _refreshing.WaitAsync(cancellationToken).ConfigureAwait(false); // in turn: an older status never replaces a newer one
+        try
+        {
+            var status = await ReadStatusAsync(cancellationToken).ConfigureAwait(false);
+            Excluded.KeepOnly(status.Pending.Select(c => c.LocalPath));
+            Volatile.Write(ref _status, status);
+        }
+        finally
+        {
+            _refreshing.Release();
+        }
+
         Publish();
     }
 
@@ -171,8 +250,8 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         {
             var path = line.Path.StartsWith('$') ? LocalPathOf(line.Path)
                 : TfOutput.IsRooted(line.Path) ? Path.GetFullPath(line.Path)
-                : Status.Pending.Where(c => Path.GetFileName(c.LocalPath).Equals(line.Path, PathComparison)).Select(c => c.LocalPath).ToList() is [var only] ? only
-                : throw new TfException($"tf reports a conflict in {line.Path}, but not which file it is: resolve it with \"tf resolve\" in a terminal.", line.Path + ": " + line.Description);
+                : FindRelative(line.Path)
+                ?? throw new TfException($"tf reports a conflict in {line.Path}, but not which file it is: resolve it with \"tf resolve\" in a terminal.", line.Path + ": " + line.Description);
             if (path is not null && !conflicts.Any(c => SamePath(c.LocalPath, path)))
             {
                 var before = known.FirstOrDefault(c => SamePath(c.LocalPath, path));
@@ -183,6 +262,20 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
         Volatile.Write(ref _conflicts, conflicts);
         Changed?.Invoke(this, EventArgs.Empty);
         return conflicts;
+    }
+
+    /// <summary>
+    /// The file tf.exe means by a relative path (<c>src\Program.cs</c>): it writes them from the folder it runs in, the
+    /// first of <see cref="Roots"/>. One it can't be there (another root's) is found by the end of its path among the
+    /// pending changes, when only one ends with it.
+    /// </summary>
+    private string? FindRelative(string relative)
+    {
+        var path = relative.Replace('\\', Path.DirectorySeparatorChar);
+        var candidates = Roots.Select(r => Path.GetFullPath(Path.Combine(r, path))).ToList();
+        return candidates.FirstOrDefault(c => PendingChange(c) is not null)
+            ?? (Status.Pending.Select(c => c.LocalPath).Where(p => p.EndsWith(Path.DirectorySeparatorChar + path, PathComparison)).ToList() is [var only] ? only : null)
+            ?? candidates.FirstOrDefault(File.Exists);
     }
 
     /// <summary>Shows the changes read last.</summary>
@@ -289,6 +382,9 @@ internal sealed class TfvcWorkspace : ISourceControlProvider
 
     /// <summary>Windows' command line limit (32,767 characters), less room for tf's own path and options.</summary>
     internal const int MaxCommandLine = 30_000;
+
+    /// <summary>A path's longest usual length, for how many fit a command line.</summary>
+    private const int MaxPathLength = 260;
 
     private static List<SourceControlResource> Resources(IReadOnlyList<TfChange> changes) =>
         [.. changes.OrderBy(c => c.LocalPath, StringComparer.OrdinalIgnoreCase).Select(c => new SourceControlResource(c.LocalPath, c.Letter, c.Tooltip))];

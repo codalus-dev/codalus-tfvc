@@ -957,7 +957,7 @@ internal sealed partial class TeamExplorer(IPluginContext context, ITfvcHost hos
         var detected = current.Status.Detected;
         return ViewNode.Stack(
             ViewNode.Heading("Promote Candidate Changes"),
-            ViewNode.Label("Files tf found on disk that aren't pending changes yet: select the ones to add (or, for missing files, delete), then Promote.", "muted"),
+            ViewNode.Label("Files on disk that aren't pending changes yet: select the ones to add (or, for missing files, delete), then Promote.", "muted"),
             detected.Count > 0 ? Tree(DetectedTable, detected, current) : ViewNode.Label("No detected changes.", "muted"),
             ViewNode.Row(
                 ViewNode.Button("promote", "Promote", primary: true) with { Disabled = detected.Count == 0 },

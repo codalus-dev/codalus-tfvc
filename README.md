@@ -32,7 +32,7 @@ The daily loop, for the current workspace (the one your solution or folder is in
 - **Check In**, **Shelve** (Shelve…, Find Shelvesets) and **Actions** (Get Latest Version, Refresh, Undo All…, Connect to TFVC Workspace…, Manage Workspaces…) at the top, then the **Comment** (Ctrl+Enter checks in).
 - **Related Work Items** takes work item numbers (`123, 456`). They're written in the comment as `#123`, and the server links those items when you check in; each number is a link to the item on the web portal. A `#123` you type in the comment shows up in the box too.
 - **Policy Warnings** and **Check-in Notes** appear when tf stops a check-in: the policies that failed, with a reason to **Override and Check In**, and the notes that need a value.
-- **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files tf found on disk in a local workspace: promote the selected ones, or all).
+- **Included Changes**, with **Exclude All** and **View Options** (a folder tree with the icon theme's file icons, or a list), and **Excluded Changes**, with **Include All** and a **Detected: N add(s)** link to **Promote Candidate Changes** (the new and deleted files on disk that aren't pending: promote the selected ones, or all). See [New and deleted files](#new-and-deleted-files).
 - Select several files with Ctrl and Shift; double-click one to compare it with its workspace version. A file's **right-click menu** (or `Shift+F10`): **Compare with Workspace Version**, **Exclude** or **Include**, **Undo Pending Changes…** and **View History**; a folder's acts on its files.
 - **Check In** checks in the included changes only. The excluded ones stay excluded across restarts, per workspace, until they're checked in or undone.
 - **Shelve…**: a name, the comment and **Preserve pending changes locally** (off: the changes are undone once shelved), for the included changes.
@@ -42,6 +42,21 @@ The same changes are in the IDE's shared **Source Control Providers** window, wi
 - **Read-only files of a server workspace**, as the classic IDE's options for checked-in items: start typing in one and it's checked out (`tfvc.editing`: check out automatically, prompt for check out, or do nothing), and saving one checks it out too (`tfvc.saving`: check out automatically, prompt, or save as another file). **Prompt for check out** shows the **Check Out** dialog: the files with check boxes and the lock to take (unchanged, none, check-in or check-out). While a file isn't checked out, your edits stay in the editor, under a bar with **Make Writable**, until you save (`tfvc.allowEditingCheckedIn`; off, the file can't be edited). Local workspaces need no check-out.
 - Confirmations (Undo, Delete Shelveset, Remove Workspace) are the IDE's modal dialogs.
 - **Check Out for Edit**, **Undo** and **View History** on the editor's right-click menu.
+
+### New and deleted files
+
+- **In a local workspace**, tf finds them itself: they're listed under **Detected**, and you promote the ones to check in.
+- **In a server workspace**, tf doesn't look for them, so the plugin does, in the open solution's folder: it compares the files on disk with the ones the workspace has (`tf dir -version:W`). A file you add while the solution is open is pended as an add by itself, and one you delete as a delete, as the classic IDE does (`tfvc.pendNewFiles`; off, they're listed under **Detected**, as are more than 200 at once). Files that were already there when the solution opened are listed under **Detected**, for you to choose from. A new file whose add you undo goes back there, and isn't added again.
+- **Left out**: what the classic IDE's local workspaces ignore by default (`bin`, `obj`, `.vs`, `packages`, `node_modules`, `.git`, `*.user`, `*.log` and the like), and what your `.tfignore` files say, `!` patterns included.
+
+### View History
+
+**View History** (the editor's right-click menu, a pending change's, or the Source Control Explorer's) opens the item's **History** in a document tab, as the classic IDE's: **Changeset**, **Change**, **User**, **Date**, **Path** and **Comment**, the latest 100 first, with **Show More** for older ones. **Source location** takes another path.
+
+- **Changeset Details** (or a double-click) shows the whole comment and every file the changeset changed, beside the list. Double-click one of those to compare it with the version before.
+- **Compare** opens the diff with the version before, or between two changesets when two are selected. **Compare with Local** takes your copy. **View** opens the version, read-only.
+- **Get This Version** gets the file or folder as of that changeset.
+- A folder's history has everything under it: compare its files from Changeset Details.
 
 ### My Work
 
@@ -94,6 +109,8 @@ Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** 
 - Team Explorer Everywhere evaluates only its own policies, not the ones installed for the classic IDE.
 - A check-in note can't have a semicolon: tf ends the value there.
 - Work items and builds open in the web portal, not in the IDE.
+- In a server workspace, a file renamed in Solution Explorer is pended as a delete and an add, so its history starts over: **Rename…** in the Source Control Explorer keeps it.
+- History has no Labels tab, and doesn't follow a file past a rename or a branch.
 
 ## Your tf
 
@@ -102,7 +119,7 @@ Every tf command it runs, and what tf wrote, is in the Output window's **TFVC** 
 | Windows | the classic IDE's `tf.exe` (Team Explorer), or Team Explorer Everywhere's `tf.cmd` | detailed text (`tf.exe`), XML (Team Explorer Everywhere) |
 | macOS, Linux | Team Explorer Everywhere's command-line client (`tf`, on Java) | XML |
 
-The plugin looks in the `tfvc.location` setting, then on `PATH`, then (Windows) in the newest installation of the classic IDE that has Team Explorer, through `vswhere`. It runs one tf process per operation, never waits for input (`-noprompt` where tf has it, and no standard input), and runs `tf.exe` in English (`VSLANG=1033`) so its output can be read whatever the classic IDE's language.
+The plugin looks in the `tfvc.location` setting, then on `PATH`, then (Windows) in the newest installation of the classic IDE that has Team Explorer, through `vswhere` (another product that brings `tf.exe`, such as SQL Server Management Studio, comes last). It runs one tf process per operation, never waits for input (`-noprompt` where tf has it, and no standard input), and runs `tf.exe` in English (`VSLANG=1033`) so its output can be read whatever the classic IDE's language.
 
 Team Explorer Everywhere: download `TEE-CLC-<version>.zip` from its [releases](https://github.com/microsoft/team-explorer-everywhere/releases), unzip it, put the folder on `PATH` (or set `tfvc.location`), and accept its license once: `tf eula -accept`.
 
@@ -127,6 +144,7 @@ When tf isn't signed in (TF30063, TF400813), the plugin doesn't wait on a prompt
 | `tfvc.collection` | empty | The collection Connect suggests when you aren't in a workspace. |
 | `tfvc.editing` | `checkOut` | Editing a read-only file of a server workspace: `checkOut` (automatically), `prompt` (the Check Out dialog) or `nothing`. |
 | `tfvc.saving` | `checkOut` | Saving one: `checkOut`, `prompt`, or `saveAs` (another file). |
+| `tfvc.pendNewFiles` | `true` | In a server workspace, pend files added to or deleted from the open solution's folder by themselves. Off: they're listed under Detected. |
 | `tfvc.autoMerge` | `true` | After Get Latest Version, Unshelve or Merge…, merge the files in conflict whose changes don't overlap. Off: every conflict is left for you. Team Explorer Everywhere's `tf get` may still merge some by itself. |
 | `tfvc.allowEditingCheckedIn` | `true` | Keep your edits of a file that isn't checked out in the editor until you save. Off: it can't be edited. |
 

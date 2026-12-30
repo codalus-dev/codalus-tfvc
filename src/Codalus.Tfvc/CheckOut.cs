@@ -35,6 +35,13 @@ internal sealed class CheckOut(IPluginContext context, Action<TfException> repor
             return ReadOnlyEditAnswer.Default;
         }
 
+        if (workspace.Tf.IsRewritingFiles)
+        {
+            // The IDE (up to 1.7) takes an open file that tf has just written for an edit, when it reads it again: an
+            // undone or suspended file was checked out again. Should it be a real edit, saving it checks it out.
+            return ReadOnlyEditAnswer.InMemory;
+        }
+
         var keep = context.Settings.GetValue(AllowEditingSetting, true) ? ReadOnlyEditAnswer.InMemory : ReadOnlyEditAnswer.Refused;
         var chosen = context.Settings.GetValue(EditingSetting, "checkOut") switch
         {

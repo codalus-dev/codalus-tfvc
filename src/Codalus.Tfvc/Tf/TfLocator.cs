@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace Codalus.Tfvc.Tf;
@@ -23,10 +22,11 @@ internal sealed record TfTool(string Path, TfFlavor Flavor)
         new(path, string.Equals(path[(path.LastIndexOfAny(['/', '\\']) + 1)..], "tf.exe", StringComparison.OrdinalIgnoreCase) ? TfFlavor.Exe : TfFlavor.Clc);
 
     /// <summary>
-    /// How its output is decoded. tf.exe writes in the console's (OEM) code page; Java on Windows in the ANSI code page;
-    /// elsewhere both are UTF-8.
+    /// How its output is decoded. On Windows both write redirected output in the system's ANSI code page (tf.exe's Greek
+    /// dates came in windows-1253), which code page 0 stands for; it can't be asked of the culture, as the IDE runs plugins
+    /// in globalization-invariant mode, where every culture's is the invariant one's. Elsewhere it's UTF-8.
     /// </summary>
-    public Encoding OutputEncoding
+    public static Encoding OutputEncoding
     {
         get
         {
@@ -36,8 +36,7 @@ internal sealed record TfTool(string Path, TfFlavor Flavor)
             }
 
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            var text = CultureInfo.CurrentCulture.TextInfo;
-            return Encoding.GetEncoding(Flavor == TfFlavor.Exe ? text.OEMCodePage : text.ANSICodePage);
+            return Encoding.GetEncoding(0);
         }
     }
 }
@@ -96,17 +95,27 @@ internal sealed class TfLocator(IProcessRunner runner, bool windows, Func<string
             return null;
         }
 
-        try
+        // The classic IDE's own installations first (vswhere's default products), the newest first; then any other product
+        // that brings tf.exe, such as the build tools or SQL Server Management Studio, whose Team Explorer may be older.
+        foreach (string[] products in (string[][])[[], ["-products", "*"]])
         {
-            var result = await runner.RunAsync(
-                new ProcessRequest(vswhere, ["-latest", "-prerelease", "-products", "*", "-find", TeamExplorerTf, "-utf8"], null, new UTF8Encoding(false)),
-                cancellationToken).ConfigureAwait(false);
-            var found = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-            return result.ExitCode == 0 && found is not null && fileExists(found) ? TfTool.At(found) : null;
+            try
+            {
+                var result = await runner.RunAsync(
+                    new ProcessRequest(vswhere, ["-sort", "-prerelease", .. products, "-find", TeamExplorerTf, "-utf8"], null, new UTF8Encoding(false)),
+                    cancellationToken).ConfigureAwait(false);
+                var found = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(fileExists);
+                if (result.ExitCode == 0 && found is not null)
+                {
+                    return TfTool.At(found);
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
         }
-        catch (FileNotFoundException)
-        {
-            return null;
-        }
+
+        return null;
     }
 }

@@ -1,0 +1,48 @@
+-------------------------------------------------------------------------------
+Changeset: 8
+User: contoso
+Date: Δευτέρα, 7 Δεκεμβρίου 2026 4:55:57 μμ
+
+Comment:
+  test
+
+Items:
+  edit $/Contoso/Main/App/Program.cs
+
+-------------------------------------------------------------------------------
+Changeset: 7
+User: contoso
+Date: Κυριακή, 6 Δεκεμβρίου 2026 8:31:49 μμ
+
+Comment:
+  test
+
+Items:
+  edit $/Contoso/Main/App/Program.cs
+
+-------------------------------------------------------------------------------
+Changeset: 6
+User: contoso
+Date: Κυριακή, 6 Δεκεμβρίου 2026 8:29:20 μμ
+
+Comment:
+  test checkin
+
+Items:
+  edit $/Contoso/Main/App/Program.cs
+
+-------------------------------------------------------------------------------
+Changeset: 5
+User: contoso
+Date: Τρίτη, 1 Δεκεμβρίου 2026 5:39:22 μμ
+
+Comment:
+  test commit
+
+Items:
+  add $/Contoso/Main
+  add $/Contoso/Main/App
+  add $/Contoso/Main/App.slnx
+  add $/Contoso/Main/App/App.csproj
+  add $/Contoso/Main/App/Program.cs
+

@@ -25,7 +25,27 @@ internal sealed class TfException(string message, string details, bool signIn = 
 /// </summary>
 internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChannel output, TfActivity? activity = null)
 {
+    /// <summary>The commands that write the workspace's files: what they change, the IDE reads again.</summary>
+    private static readonly string[] s_rewriting = ["get", "undo", "shelve", "unshelve", "resolve", "merge", "rename", "checkin"];
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private int _rewriting;
+    private long _rewroteAt = long.MinValue;
+    private int _workspaceVersion;
+
+    /// <summary>How long after tf wrote files the IDE may still be reading them again.</summary>
+    internal TimeSpan RewriteSettles { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Whether tf is writing the workspace's files (a get, an undo, a shelve that takes them out…), or has just done so.</summary>
+    public bool IsRewritingFiles =>
+        Volatile.Read(ref _rewriting) > 0
+        || (Volatile.Read(ref _rewroteAt) is not long.MinValue and var at && TimeSpan.FromMilliseconds(Environment.TickCount64 - at) < RewriteSettles);
+
+    /// <summary>Changes whenever the files the workspace has may have: <see cref="GetWorkspaceFilesAsync"/> answers otherwise then.</summary>
+    public int WorkspaceVersion => Volatile.Read(ref _workspaceVersion);
+
+    /// <summary>What the workspace has may have changed (Refresh: another tf may have got files).</summary>
+    public void ForgetWorkspaceFiles() => Interlocked.Increment(ref _workspaceVersion);
 
     public TfTool Tool => tool;
 
@@ -62,6 +82,28 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
         return result.ExitCode == 0 || (result.ExitCode == 1 && !NeedsSignIn(result))
             ? TfOutput.ParseWorkspaceRows(result.Output)
             : throw Failure("Listing the workspaces", result);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="workspace"/> is a server workspace, whose files are read-only until they're checked out and
+    /// whose new files tf doesn't look for. False when tf doesn't say.
+    /// </summary>
+    public async Task<bool> IsServerWorkspaceAsync(string collection, string workspace, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(null, cancellationToken, "workspaces", workspace, "-collection:" + collection, "-format:detailed", "-noprompt").ConfigureAwait(false);
+        return result.ExitCode == 0 && TfOutput.IsServerWorkspace(result.Output);
+    }
+
+    /// <summary>
+    /// The files under a local folder that the workspace has (<c>tf dir -version:W</c>), by server path; none when the
+    /// folder isn't on the server.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetWorkspaceFilesAsync(string folder, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(folder, cancellationToken, "dir", folder, "-recursive", "-version:W").ConfigureAwait(false);
+        return result.ExitCode == 0 ? [.. TfOutput.ParseDirItems(result.Output).Where(i => !i.IsFolder).Select(i => i.ServerPath)]
+            : result.ExitCode == 1 && (result.Output + result.Error).Contains("No items match", StringComparison.OrdinalIgnoreCase) ? []
+            : throw Failure("Looking for new files", result);
     }
 
     /// <summary>A workspace's working folders, cloaked ones too.</summary>
@@ -227,11 +269,22 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     public async Task DeleteAsync(IReadOnlyList<string> items, string? workingFolder, CancellationToken cancellationToken) =>
         Expect("Delete", await RunAsync(workingFolder, cancellationToken, ["delete", .. items]).ConfigureAwait(false));
 
-    /// <summary>The 25 newest changesets of an item and what's in it, as tf's brief table.</summary>
-    public async Task<string> GetServerHistoryAsync(string? collection, string serverPath, string? workingFolder, CancellationToken cancellationToken)
+    /// <summary>
+    /// The newest changesets of an item (a folder: and of what's in it), with their dates and times and what each changed
+    /// there. <paramref name="item"/> is a local path or a server one, which <paramref name="collection"/> is for.
+    /// </summary>
+    public async Task<IReadOnlyList<TfChangeset>> GetHistoryAsync(string? collection, string item, bool recursive, int count, string? workingFolder, CancellationToken cancellationToken)
     {
-        var result = await ReadAsync(workingFolder, cancellationToken, ["history", serverPath, .. Where(collection), "-recursive", "-noprompt", "-format:brief", "-stopafter:25"]).ConfigureAwait(false);
-        return result.ExitCode == 0 ? result.Output : throw Failure("History", result);
+        var result = await ReadAsync(workingFolder, cancellationToken,
+            ["history", item, .. item.StartsWith('$') ? Where(collection) : [], .. recursive ? Recursive : [], "-noprompt", "-format:detailed", "-stopafter:" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)]).ConfigureAwait(false);
+        return result.ExitCode == 0 ? TfOutput.ParseChangesets(result.Output) : throw Failure("History", result);
+    }
+
+    /// <summary>A changeset with everything it changed (<c>tf changeset</c>).</summary>
+    public async Task<TfChangeset?> GetChangesetAsync(string? collection, int number, string? workingFolder, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(workingFolder, cancellationToken, ["changeset", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "-noprompt", .. Where(collection)]).ConfigureAwait(false);
+        return result.ExitCode == 0 ? (TfOutput.ParseChangesets(result.Output) is [var changeset, ..] ? changeset : null) : throw Failure("Changeset Details", result);
     }
 
     /// <summary>A file's text on the server: its latest version (<paramref name="version"/> <c>T</c>) or another versionspec.</summary>
@@ -515,13 +568,6 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     public async Task DeleteAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         Expect("Delete", await RunAsync(Folder(paths), cancellationToken, ["delete", .. paths]).ConfigureAwait(false));
 
-    /// <summary>The file's history, as tf's brief table (the 25 newest changesets).</summary>
-    public async Task<string> GetHistoryAsync(string path, CancellationToken cancellationToken)
-    {
-        var result = await ReadAsync(Folder([path]), cancellationToken, "history", path, "-noprompt", "-format:brief", "-stopafter:25").ConfigureAwait(false);
-        return result.ExitCode == 0 ? result.Output : throw Failure("History", result);
-    }
-
     /// <summary>
     /// Shelves the pending changes under <paramref name="root"/>, or only <paramref name="paths"/>, as
     /// <paramref name="name"/> with the comment; <paramref name="preserve"/> false undoes them after (<c>-move</c>).
@@ -675,12 +721,25 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
     {
         using var running = Activity.Start(TfActivity.Describe(args));
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var rewrites = s_rewriting.Contains(args[0]) && !args.Contains("-preview") && !args.Contains("-delete");
+        if (rewrites)
+        {
+            Interlocked.Increment(ref _rewriting);
+        }
+
         try
         {
             return await RunNowAsync(workingDirectory, args, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
+            if (rewrites)
+            {
+                Volatile.Write(ref _rewroteAt, Environment.TickCount64);
+                ForgetWorkspaceFiles();
+                Interlocked.Decrement(ref _rewriting);
+            }
+
             _gate.Release();
         }
     }
@@ -703,7 +762,7 @@ internal sealed class TfClient(TfTool tool, IProcessRunner runner, IOutputChanne
             ProcessResult result;
             try
             {
-                result = await runner.RunAsync(new ProcessRequest(tool.Path, args, Directory.Exists(workingDirectory) ? workingDirectory : null, tool.OutputEncoding, environment), cancellationToken).ConfigureAwait(false);
+                result = await runner.RunAsync(new ProcessRequest(tool.Path, args, Directory.Exists(workingDirectory) ? workingDirectory : null, TfTool.OutputEncoding, environment), cancellationToken).ConfigureAwait(false);
             }
             catch (FileNotFoundException ex)
             {
