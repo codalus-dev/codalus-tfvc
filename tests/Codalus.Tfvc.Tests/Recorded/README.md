@@ -3,6 +3,11 @@
 What a real tf wrote, with the names replaced (`Contoso`, `$/Contoso/Main`, `contoso-pc`). `FakeTf` answers the tests
 with it, and `TfOutputTests` parses it.
 
+`history-detailed-exe.txt`, `history-folder-detailed-exe.txt`, `changeset-exe.txt`, `dir-workspace-exe.txt`,
+`workspaces-detailed-exe.txt` and `properties-folder-exe.txt` come from tf.exe 18.13 on a Greek Windows, in a server
+workspace: with `VSLANG=1033` its labels are English, and its dates stay in the Windows regional format. tf.exe writes
+redirected output in the system's ANSI code page (windows-1253 there); the files here are UTF-8.
+
 ## Stand-ins still to record
 
 These follow tf.exe's documented formats, but no real tf wrote them yet. Record them with `eng/record-tf.ps1` (tf.exe)

@@ -38,9 +38,8 @@ internal sealed partial class SourceControlExplorer
                 await CompareAsync(workspace, items, cancellationToken).ConfigureAwait(false);
                 return null;
             case "history":
-                var history = await workspace.Tf.GetServerHistoryAsync(workspace.Info.Collection, items[0], workspace.Root, cancellationToken).ConfigureAwait(false);
-                output.Show();
-                return history;
+                await history.ShowAsync(items[0], IsFolder(items[0]), cancellationToken).ConfigureAwait(false);
+                return items[0];
             case "map":
                 return await MapAsync(workspace, items[0], cancellationToken).ConfigureAwait(false);
             case "rename":
@@ -118,7 +117,8 @@ internal sealed partial class SourceControlExplorer
             workspace,
             version is null ? $"Getting the latest version of {what}" : $"Getting {what}",
             ct => workspace.Tf.GetAsync(items, version, recursive: true, force, overwrite, workspace.Root, ct, host.Conflicts.AutoMerge),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            version is null ? "Got the latest version." : $"Got {what}.").ConfigureAwait(false);
         await ReloadAsync(_current ?? Root, cancellationToken).ConfigureAwait(false);
         return done;
     }

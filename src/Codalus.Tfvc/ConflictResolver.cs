@@ -20,9 +20,9 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
 
     /// <summary>
     /// A get, and the conflicts it leaves: merged where they can be, then shown with the way to resolve the rest. Returns
-    /// tf's last line, or null when conflicts are left. A get that failed for another reason throws its failure.
+    /// tf's last line (the notification says <paramref name="got"/> when tf wrote nothing), or null when conflicts are left. A get that failed for another reason throws its failure.
     /// </summary>
-    public async Task<string?> GetAsync(TfvcWorkspace workspace, string title, Func<CancellationToken, Task<string>> get, CancellationToken cancellationToken)
+    public async Task<string?> GetAsync(TfvcWorkspace workspace, string title, Func<CancellationToken, Task<string>> get, CancellationToken cancellationToken, string got = "Got the latest version.")
     {
         async Task<string> RunAsync() =>
             await context.Window.WithProgressAsync(title, (_, ct) => get(ct), cancellable: true, cancellationToken).ConfigureAwait(false);
@@ -69,7 +69,7 @@ internal sealed class ConflictResolver(IPluginContext context, ITfvcHost host)
             await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var message = done.Length > 0 ? done : "Got the latest version.";
+        var message = done.Length > 0 ? done : got;
         host.Track(context.Window.ShowNotificationAsync(NotificationSeverity.Info, "TFVC: " + message + (merged > 0 ? $" {Files(merged)} with changes on both sides {(merged == 1 ? "was" : "were")} merged." : string.Empty), cancellationToken: host.Lifetime));
         return done;
     }

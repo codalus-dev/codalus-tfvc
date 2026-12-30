@@ -1,0 +1,9 @@
+$/Contoso/Main:
+$App
+App.slnx
+
+$/Contoso/Main/App:
+App.csproj
+Program.cs
+
+4 item(s)

@@ -277,6 +277,28 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
         Assert.Single(_tf.Requests, r => r.Arguments[0] == "checkout");
     }
 
+    /// <summary>
+    /// The IDE read a suspended (or undone) file again and took that for an edit, so it was checked out again at once, with
+    /// no change in it (a user's server workspace).
+    /// </summary>
+    [Fact]
+    public async Task A_file_tf_has_just_written_is_not_checked_out_again()
+    {
+        var program = File(Path.Combine("src", "Program.cs"));
+        Pending.Add((program, "edit"));
+        await StartAsync();
+        _context.Window.MessageResponder = m => m.Buttons.Contains("Undo Changes") ? "Undo Changes" : null;
+        Assert.True(await _context.Commands.ExecuteAsync<bool>("tfvc.undo", program, "pending", "tfvc"));
+
+        Assert.Equal(ReadOnlyEditAnswer.InMemory, await Provider().Provider.PrepareEditAsync([program], Ct));
+        Assert.DoesNotContain("checkout", _tf.Commands);
+
+        // Later, an edit is the user's.
+        _plugin!.Workspace!.Tf.RewriteSettles = TimeSpan.Zero;
+        Assert.Equal(ReadOnlyEditAnswer.Writable, await Provider().Provider.PrepareEditAsync([program], Ct));
+        Assert.Equal(["checkout", program], _tf.Last("checkout").Arguments);
+    }
+
     [Fact]
     public async Task Editing_does_nothing_when_set_and_the_edits_stay_in_the_editor_unless_checked_in_items_are_locked()
     {
@@ -519,7 +541,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
 
     private string File(string relative)
     {
-        var path = Path.Combine(Root, relative);
+        var path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         System.IO.File.WriteAllText(path, "text\n");
         return path;

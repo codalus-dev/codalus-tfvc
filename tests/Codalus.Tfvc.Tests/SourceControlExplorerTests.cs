@@ -50,7 +50,7 @@ public sealed partial class TfvcPluginTests
         Assert.Equal("file:Contoso.slnx", items.RowIcons![3]);
         Assert.Equal(["Name", "Pending Change", "User", "Latest", "Last Check-in"], items.Columns);
         // The last check-in as a short date and time in the user's format (QA: tf's long date was cut off).
-        Assert.Equal(["Contoso.slnx", "edit", "john", "Not downloaded", new DateTime(2026, 11, 27, 11, 40, 5).ToString("g", CultureInfo.CurrentCulture)], items.Rows![3]);
+        Assert.Equal(["Contoso.slnx", "edit", "john", "Not downloaded", TfDates.Current.Short("Friday, November 27, 2026 11:40:05 AM")], items.Rows![3]);
         Assert.Equal("No", items.Rows![4][3]);
         Assert.Equal("Yes", items.Rows![2][3]);
         Assert.Equal(Root, _context.Window.FindElement(Explorer, "openLocal")!.Text);
@@ -68,13 +68,6 @@ public sealed partial class TfvcPluginTests
         await _context.Window.RaiseViewEventAsync(Explorer, new ViewEvent(SourceControlExplorer.FoldersTree, "select", "$/Contoso/Main/build"), Ct);
         Assert.Equal("$/Contoso/Main/build", _context.Window.FindElement(Explorer, "location")!.Value);
         Assert.Contains("This folder is empty.", Texts(Explorer).Split('\n'));
-    }
-
-    [Fact]
-    public void A_check_in_date_tf_writes_otherwise_is_shown_as_tf_wrote_it()
-    {
-        Assert.Equal("2026-11-27 (build server time)", SourceControlExplorer.ShortDate("2026-11-27 (build server time)"));
-        Assert.Equal(string.Empty, SourceControlExplorer.ShortDate(null));
     }
 
     [Fact]
@@ -154,7 +147,7 @@ public sealed partial class TfvcPluginTests
 
         // The row menu's arguments: the view, the table, the rows' server paths.
         await _context.Commands.ExecuteAsync<string>("tfvc.sce.history", Explorer, SourceControlExplorer.ItemsTable, new[] { "$/Contoso/Main/README.md" });
-        Assert.Equal(["history", "$/Contoso/Main/README.md", "-collection:https://dev.azure.com/contoso/", "-recursive", "-noprompt", "-format:brief", "-stopafter:25"], _tf.Last("history").Arguments);
+        Assert.Equal(["history", "$/Contoso/Main/README.md", "-collection:https://dev.azure.com/contoso/", "-noprompt", "-format:detailed", "-stopafter:100"], _tf.Last("history").Arguments);
 
         // An item outside the workspace's mappings: nothing runs, the user hears why.
         var before = _tf.Requests.Count;

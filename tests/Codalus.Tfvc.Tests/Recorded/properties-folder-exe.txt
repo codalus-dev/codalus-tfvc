@@ -1,0 +1,49 @@
+Local information:
+  Local path : C:\Contoso\Main\App
+  Server path: $/Contoso/Main/App
+  Changeset  : 5
+  Change     : none
+  Type       : folder
+Server information:
+  Server path  : 
+  Changeset    : 0
+  Deletion ID  : 0
+  Lock         : none
+  Lock owner   : 
+  Last modified: 
+  Type         : 
+
+Local information:
+  Local path : C:\Contoso\Main\App\App.csproj
+  Server path: $/Contoso/Main/App/App.csproj
+  Changeset  : 5
+  Change     : none
+  Type       : file
+Server information:
+  Server path  : $/Contoso/Main/App/App.csproj
+  Changeset    : 5
+  Deletion ID  : 0
+  Lock         : none
+  Lock owner   : 
+  Last modified: Τρίτη, 1 Δεκεμβρίου 2026 5:39:22 μμ
+  Type         : file
+  File type    : utf-8
+  Size         : 253
+
+Local information:
+  Local path : C:\Contoso\Main\App\Program.cs
+  Server path: $/Contoso/Main/App/Program.cs
+  Changeset  : 8
+  Change     : edit
+  Type       : file
+Server information:
+  Server path  : $/Contoso/Main/App/Program.cs
+  Changeset    : 8
+  Deletion ID  : 0
+  Lock         : none
+  Lock owner   : 
+  Last modified: Δευτέρα, 7 Δεκεμβρίου 2026 4:55:57 μμ
+  Type         : file
+  File type    : utf-8
+  Size         : 56
+The properties command has been deprecated.  Please use the 'tf info' command instead.

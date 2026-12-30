@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0-preview.2
+
+What the first try on a real server found, with everything in 0.5.0-preview.1. Needs Codalus IDE 1.6 or later (plugin API 1.8.0).
+
+- **View History** opens a window of its own, as the classic IDE's, instead of writing to the Output window: the changesets with their change, user, date, path and comment, the files each one changed, and Compare, Compare with Local, View and Get This Version.
+- **New and deleted files of a server workspace** show in Pending Changes. Files you add or delete while the solution is open are pended by themselves (`tfvc.pendNewFiles`); those that were already there are listed under Detected. `.tfignore` files are followed.
+- **Fixed: a file you undo or suspend was checked out again** when it was open in the editor, so it stayed in Pending Changes without a change, and Resume asked about work in progress that wasn't there.
+- **Fixed: dates and names in Greek (and other languages) were broken** in the Source Control Explorer's Last Check-in, and dates now show in your own short format.
+- **Fixed: conflicts that tf names by a relative path** didn't show in Resolve Conflicts.
+- **Fixed: SQL Server Management Studio's tf.exe was used** instead of the classic IDE's when both are installed.
+
 ## 0.5.0-preview.1
 
 A preview to try on a real TFVC server, with everything in 0.4.0-preview.1. Needs Codalus IDE 1.6 or later (plugin API 1.8.0).

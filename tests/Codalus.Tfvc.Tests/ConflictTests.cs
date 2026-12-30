@@ -57,6 +57,28 @@ public sealed partial class TfvcPluginTests
         Assert.Equal("TFVC: All files are up to date. 1 file with changes on both sides was merged.", Assert.Single(_context.Window.Notifications).Message);
     }
 
+    /// <summary>tf.exe names a file from the folder it runs in, and says a pending change conflicts when a get would delete the file (a real one's output).</summary>
+    [Fact]
+    public async Task A_conflict_tf_names_by_a_relative_path_is_listed()
+    {
+        var program = File(Path.Combine("App", "Program.cs"));
+        Pending.AddRange([(program, "edit"), (File(Path.Combine("Other", "Program.cs")), "edit")]);
+        _tf.Answer = r => r.Arguments[0] switch
+        {
+            "get" => FakeTf.Failed(1, $"Conflict {program} - Unable to perform the delete operation because you have a conflicting edit"),
+            "resolve" when r.Arguments.Contains("-preview") => FakeTf.Failed(1, Recorded.Read("resolve-preview-delete-exe.txt")),
+            _ => ConflictAnswer(r),
+        };
+        await StartAsync();
+
+        Assert.Null(await _context.Commands.ExecuteAsync<string>("tfvc.getLatest"));
+        Assert.Equal(1, await _context.Commands.ExecuteAsync<int>("tfvc.resolveConflicts"));
+
+        Assert.Equal([program], Files(TeamExplorer.ConflictsTable));
+        Assert.Equal("App · You have a conflicting pending change", Table(TeamExplorer.ConflictsTable).Children![0].Description);
+        Assert.DoesNotContain(_context.Window.Notifications, n => n.Severity == NotificationSeverity.Error);
+    }
+
     [Fact]
     public async Task With_auto_merge_off_every_conflict_is_left()
     {

@@ -1,0 +1,13 @@
+Changeset: 5
+User: contoso
+Date: Τρίτη, 1 Δεκεμβρίου 2026 5:39:22 μμ
+
+Comment:
+  test commit
+
+Items:
+  add $/Contoso/Main
+  add $/Contoso/Main/App
+  add $/Contoso/Main/App.slnx
+  add $/Contoso/Main/App/App.csproj
+  add $/Contoso/Main/App/Program.cs

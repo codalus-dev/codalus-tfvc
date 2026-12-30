@@ -26,6 +26,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private ConflictResolver _conflicts = null!;
     private TeamExplorer _window = null!;
     private SourceControlExplorer _explorer = null!;
+    private HistoryWindow _history = null!;
     private readonly TfActivity _activity = new();
     private readonly SolutionScanner _solutions = new();
     private IReadOnlyList<string> _workspaces = [];
@@ -36,6 +37,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private string? _folder;
     private string? _problem;
     private CancellationTokenSource? _refreshDelay;
+    private FolderWatcher? _watcher;
 
     public TfvcPlugin()
         : this(new ProcessRunner(), TfLocator.ForThisMachine)
@@ -71,7 +73,8 @@ public sealed class TfvcPlugin : ICodalusPlugin
         var host = new Host(this);
         _conflicts = new ConflictResolver(context, host);
         _window = new TeamExplorer(context, host);
-        _explorer = new SourceControlExplorer(context, host, _output);
+        _history = new HistoryWindow(context, host, (work, ct) => GuardAsync<object?>(async ct => { await work(ct).ConfigureAwait(false); return null; }, ct));
+        _explorer = new SourceControlExplorer(context, host, _output, _history);
         try
         {
             context.Subscriptions.Add(context.Window.OnViewEvent(TeamExplorer.ViewId, (e, ct) => GuardAsync<object?>(async ct => { await _window.OnEventAsync(e, ct).ConfigureAwait(false); return null; }, ct)));
@@ -95,6 +98,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
         {
             _looked = false; // tf may have been installed since
             _folder = null;
+            Workspace?.Tf.ForgetWorkspaceFiles(); // another tf may have got files since
             var workspace = await RequireWorkspaceAsync(ct).ConfigureAwait(false);
             if (_window.Current == TeamExplorer.Page.Conflicts || workspace.Conflicts.Count > 0)
             {
@@ -144,6 +148,15 @@ public sealed class TfvcPlugin : ICodalusPlugin
         foreach (var action in SourceControlExplorer.Actions)
         {
             Register("tfvc.sce." + action, (invocation, ct) => _explorer.ActAsync(action, invocation.Arg<string[]>(2) ?? (invocation.Arg<string>(0) is { } item && item.StartsWith('$') ? [item] : []), ct));
+        }
+
+        foreach (var action in HistoryWindow.Actions)
+        {
+            Register("tfvc.changeset." + action, async (invocation, ct) =>
+            {
+                await _history.ActAsync(action, invocation.Arg<string>(0), invocation.Arg<string>(1), invocation.Arg<string[]>(2) ?? [], ct).ConfigureAwait(false);
+                return null;
+            });
         }
 
         Register("tfvc.shelve", async (_, ct) =>
@@ -236,6 +249,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     {
         await _lifetime.CancelAsync().ConfigureAwait(false);
         Interlocked.Exchange(ref _registration, null)?.Dispose();
+        Interlocked.Exchange(ref _watcher, null)?.Dispose();
     }
 
     /// <summary>Waits until the work the plugin started by itself (detection, check-outs, refreshes) is done. For tests.</summary>
@@ -315,9 +329,10 @@ public sealed class TfvcPlugin : ICodalusPlugin
         try
         {
             var solution = await _context.Workspace.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
-            var folder = solution is null ? null : Directory.Exists(solution.Path) ? solution.Path : Path.GetDirectoryName(solution.Path);
+            var folder = FolderOf(solution);
             if (!force && string.Equals(folder, _folder, StringComparison.Ordinal))
             {
+                await FollowProjectsAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -350,7 +365,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
                 _output.AppendLine($"{root} ({mapping.ServerPath}) is in the workspace {info.Name}{(info.Collection is null ? string.Empty : " on " + info.Collection)}.");
             }
 
-            await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            await ReadAsync(workspace, solution, cancellationToken).ConfigureAwait(false);
         }
         catch (TfException ex)
         {
@@ -371,7 +386,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
     private TfvcWorkspace Use(TfClient tf, TfWorkspaceInfo info, string root)
     {
         Close(null);
-        var workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder) { CheckOut = _checkOut };
+        var workspace = new TfvcWorkspace(tf, info, root, _context.SourceControl, DataFolder) { CheckOut = _checkOut, PendNewFiles = () => _context.Settings.GetValue("tfvc.pendNewFiles", true) };
         workspace.Changed += (_, _) =>
         {
             _window.Render();
@@ -421,7 +436,85 @@ public sealed class TfvcPlugin : ICodalusPlugin
             ?? info.Mappings[0];
         var workspace = Use(tf, info, Path.TrimEndingDirectorySeparator(Path.GetFullPath(mapping.LocalPath)));
         _output.AppendLine($"The workspace {info.Name} is current.");
+        await ReadAsync(workspace, await SolutionAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkspaceSolution?> SolutionAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _context.Workspace.GetSolutionAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null; // a host without solutions
+        }
+    }
+
+    /// <summary>
+    /// Reads a workspace's changes. In a server workspace tf finds no new files, so the plugin looks for them in the
+    /// solution's folders, now and whenever a file appears or goes there.
+    /// </summary>
+    private async Task ReadAsync(TfvcWorkspace workspace, WorkspaceSolution? solution, CancellationToken cancellationToken)
+    {
+        var server = workspace.DetectIn is null ? IsServerAsync(workspace, cancellationToken) : Task.FromResult(true);
         await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        if (await server.ConfigureAwait(false) && Follow(workspace, solution))
+        {
+            await workspace.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> IsServerAsync(TfvcWorkspace workspace, CancellationToken cancellationToken)
+    {
+        if (workspace.Info.Collection is not { } collection || HasLocalWorkspaceFolder(workspace.Root))
+        {
+            return false;
+        }
+
+        try
+        {
+            return await workspace.Tf.IsServerWorkspaceAsync(collection, workspace.Info.Name, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TfException ex)
+        {
+            _context.Log.Info($"Whether {workspace.Info.Name} is a server workspace isn't known: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Looks for a server workspace's new files in the solution's folders, and watches them; true when these are new.</summary>
+    private bool Follow(TfvcWorkspace workspace, WorkspaceSolution? solution)
+    {
+        List<string> folders =
+        [
+            .. new[] { FolderOf(solution) }.Concat((solution?.Projects ?? []).Select(p => Path.GetDirectoryName(p.Path)))
+                .OfType<string>()
+                .Where(f => workspace.Contains(f) && Directory.Exists(f))
+                .Distinct(ExcludedChanges.PathComparer)
+                .Order(ExcludedChanges.PathComparer),
+        ];
+        if (workspace.DetectIn is { } before && before.SequenceEqual(folders))
+        {
+            return false;
+        }
+
+        workspace.DetectIn = folders;
+        var watcher = new FolderWatcher(workspace, folders, ScheduleRefresh, _context.Log);
+        Interlocked.Exchange(ref _watcher, watcher)?.Dispose();
+        return true;
+    }
+
+    private static string? FolderOf(WorkspaceSolution? solution) =>
+        solution is null ? null : Directory.Exists(solution.Path) ? solution.Path : Path.GetDirectoryName(solution.Path);
+
+    /// <summary>The open solution's projects were read: those outside its folder have new files too.</summary>
+    private async Task FollowProjectsAsync(CancellationToken cancellationToken)
+    {
+        if (Workspace is { DetectIn: not null } workspace && Follow(workspace, await SolutionAsync(cancellationToken).ConfigureAwait(false)))
+        {
+            ScheduleRefresh();
+        }
     }
 
     /// <summary>The user's tf, looked for once (again when <c>tfvc.location</c> changes).</summary>
@@ -472,6 +565,7 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
     private void Close(string? why)
     {
+        Interlocked.Exchange(ref _watcher, null)?.Dispose();
         Interlocked.Exchange(ref _registration, null)?.Dispose();
         Volatile.Write(ref _workspace, null);
         _problem = why ?? _problem;
@@ -635,10 +729,9 @@ public sealed class TfvcPlugin : ICodalusPlugin
 
     private async Task<object?> HistoryAsync(CommandInvocation invocation, CancellationToken cancellationToken)
     {
-        var (workspace, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
-        var history = await workspace.Tf.GetHistoryAsync(paths[0], cancellationToken).ConfigureAwait(false);
-        _output.Show();
-        return history;
+        var (_, paths) = await FilesArgumentAsync(invocation, cancellationToken).ConfigureAwait(false);
+        await _history.ShowAsync(paths[0], Directory.Exists(paths[0]), cancellationToken).ConfigureAwait(false);
+        return paths[0];
     }
 
     private async Task<TfvcWorkspace> RequireWorkspaceAsync(CancellationToken cancellationToken)

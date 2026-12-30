@@ -49,6 +49,22 @@ public sealed class TfLocatorTests
         Assert.Contains(TfLocator.TeamExplorerTf, request.Arguments);
     }
 
+    /// <summary>SQL Server Management Studio brings a tf.exe too, and vswhere called it the newest product (a user's PC had both).</summary>
+    [Fact]
+    public async Task On_windows_the_classic_ides_tf_exe_comes_before_another_products()
+    {
+        var vswhere = System.IO.Path.Combine(@"C:\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        const string Ide = @"C:\IDE\TF.exe", Other = @"C:\SqlTools\TF.exe";
+        var runner = new FakeTf { Answer = r => FakeTf.Ok(r.Arguments.Contains("*") ? $"{Other}\r\n{Ide}\r\n" : Ide + "\r\n") };
+        TfLocator Locator() => new(runner, windows: true, new HashSet<string> { vswhere, Ide, Other }.Contains, name => name == "ProgramFiles(x86)" ? @"C:\Program Files (x86)" : null);
+
+        Assert.Equal(Ide, (await Locator().FindAsync(null, Ct))!.Path);
+
+        // Only the other product is there: its tf.exe will do.
+        runner.Answer = r => FakeTf.Ok(r.Arguments.Contains("*") ? Other + "\r\n" : string.Empty);
+        Assert.Equal(Other, (await Locator().FindAsync(null, Ct))!.Path);
+    }
+
     [Fact]
     public async Task Elsewhere_without_tf_on_path_there_is_none()
     {

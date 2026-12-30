@@ -117,6 +117,17 @@ internal sealed record TfCandidate(int Changeset, bool Partial, string Author, s
     public string Comment { get; init; } = string.Empty;
 }
 
+/// <summary>A changeset of the history, from <c>tf history -format:detailed</c> or <c>tf changeset</c>.</summary>
+/// <param name="Number">Its number.</param>
+/// <param name="User">Who checked it in.</param>
+/// <param name="Date">When, as tf wrote it (<see cref="TfDates"/>).</param>
+/// <param name="Comment">Its comment, all of its lines.</param>
+/// <param name="Changes">What it changed: in the history, only of the item asked about.</param>
+internal sealed record TfChangeset(int Number, string User, string Date, string Comment, IReadOnlyList<TfChangesetItem> Changes);
+
+/// <summary>An item a changeset changed: how (<c>edit</c>, <c>merge, edit</c>) and its server path then.</summary>
+internal sealed record TfChangesetItem(string Change, string ServerPath);
+
 /// <summary>A workspace's changes under a folder, from <c>tf status</c>.</summary>
 /// <param name="Pending">The pending changes.</param>
 /// <param name="Detected">Changes a local workspace saw on disk that aren't pending yet (new and deleted files).</param>
@@ -557,6 +568,69 @@ internal static partial class TfOutput
         return comments;
     }
 
+    /// <summary>Whether <c>tf workspaces -format:detailed</c> says the workspace is on the server (<c>Location   : Server</c>).</summary>
+    public static bool IsServerWorkspace(string text) => Lines(text).Any(l => LocationLine().IsMatch(l));
+
+    /// <summary>
+    /// <c>tf history -format:detailed</c> and <c>tf changeset</c>: per changeset (a line of dashes above each in the
+    /// history) its <c>Changeset</c>, <c>User</c> and <c>Date</c>, then the parts <c>Comment:</c> and <c>Items:</c>, whose
+    /// lines are indented by two spaces, and others (check-in notes, policy warnings).
+    /// </summary>
+    public static IReadOnlyList<TfChangeset> ParseChangesets(string text)
+    {
+        var changesets = new List<TfChangeset>();
+        int? number = null;
+        string user = string.Empty, date = string.Empty, part = string.Empty;
+        List<string> comment = [];
+        List<TfChangesetItem> items = [];
+
+        void Flush()
+        {
+            if (number is { } n)
+            {
+                changesets.Add(new TfChangeset(n, user, date, string.Join('\n', comment).Trim('\n'), items));
+            }
+
+            (number, user, date, part, comment, items) = (null, string.Empty, string.Empty, string.Empty, [], []);
+        }
+
+        foreach (var line in Lines(text))
+        {
+            if (line.StartsWith("  ", StringComparison.Ordinal) || line.Length == 0)
+            {
+                if (part == "Comment")
+                {
+                    comment.Add(line.Length > 2 ? line[2..].TrimEnd() : string.Empty);
+                }
+                else if (part == "Items" && line.IndexOf("$/", StringComparison.Ordinal) is > 0 and var path)
+                {
+                    items.Add(new TfChangesetItem(line[..path].Trim(), VersionSuffix().Replace(line[path..].TrimEnd(), string.Empty)));
+                }
+            }
+            else if (HeaderLine().Match(line) is { Success: true } header)
+            {
+                var value = header.Groups["value"].Value.Trim();
+                part = header.Groups["label"].Value;
+                switch (part)
+                {
+                    case "Changeset":
+                        Flush();
+                        number = Number(value);
+                        break;
+                    case "User":
+                        user = value;
+                        break;
+                    case "Date":
+                        date = value;
+                        break;
+                }
+            }
+        }
+
+        Flush();
+        return changesets;
+    }
+
     /// <summary>The first line worth showing of a failed tf's error (or output).</summary>
     public static string FirstLine(string error, string output) =>
         Lines(error).Concat(Lines(output)).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
@@ -592,6 +666,12 @@ internal static partial class TfOutput
 
     [GeneratedRegex(@";[CX]\d+$")]
     private static partial Regex VersionSuffix();
+
+    [GeneratedRegex(@"^\s*Location\s*:\s*Server\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex LocationLine();
+
+    [GeneratedRegex(@"^(?<label>\w[^:]*?)\s*:(?<value>.*)$")]
+    private static partial Regex HeaderLine();
 
     [GeneratedRegex(@"^\d+ item\(s\)$")]
     private static partial Regex ItemCount();

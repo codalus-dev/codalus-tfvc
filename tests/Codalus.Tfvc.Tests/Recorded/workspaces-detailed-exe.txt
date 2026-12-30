@@ -1,0 +1,12 @@
+===============================================================================
+Workspace  : contoso-pc
+Owner      : contoso
+Computer   : contoso-pc
+Comment    : 
+Collection : dev.azure.com/contoso
+Permissions: Private
+Location   : Server
+File Time  : Current
+
+Working folders:
+ $/Contoso: C:\Contoso
