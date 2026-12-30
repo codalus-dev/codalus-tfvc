@@ -541,7 +541,7 @@ public sealed partial class TfvcPluginTests : IAsyncDisposable
 
     private string File(string relative)
     {
-        var path = Path.Combine(Root, relative);
+        var path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         System.IO.File.WriteAllText(path, "text\n");
         return path;
